@@ -39,9 +39,19 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
                 return "";
             }
 
-            string uri = tokenEndpoint + $"?client_id={ClientData.ClientId}" +
-                $"&redirect_uri={redirectUri}" + $"&client_secret={ClientData.ClientSecret}&code={code}&grant_type=authorization_code";
-            WebResponse<string> response = await RestConnector.PostAsync(uri, "");
+            WWWForm form = new WWWForm();
+            form.AddField("client_id", ClientData.ClientId);
+            form.AddField("client_secret", ClientData.ClientSecret);
+            form.AddField("redirect_uri", redirectUri);
+            form.AddField("code", code);
+            form.AddField("grant_type", "authorization_code");
+
+            Dictionary<string, string> headers = new Dictionary<string, string>()
+            {
+                { "Content-Type", "application/x-www-form-urlencoded" },
+                { "Accept", "application/json" }
+            };
+            WebResponse<string> response = await RestConnector.PostAsync(tokenEndpoint, form.data, headers);
 
             if (response.Successful)
             {
@@ -71,7 +81,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         {
             Dictionary<string, string> headers = new Dictionary<string, string>();
             headers.Add("Authorization", $"token {accessToken}");
-            WebResponse<string> webResponse = await RestConnector.GetAsync(userInfoEndpoint + "?access_token=" + accessToken, headers);
+            WebResponse<string> webResponse = await RestConnector.GetAsync(userInfoEndpoint, headers);
             if (webResponse.Successful)
             {
                 GitHubUserInfo userInfo = JsonSerializer.FromJson<GitHubUserInfo>(webResponse.Content);

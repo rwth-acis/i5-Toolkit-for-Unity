@@ -28,11 +28,6 @@ The OpenID Connect client currently works on the following platforms:
 - Android
 - iOS
 
-> There is a Unity bug in Unity 2020 for UWP platforms that crashes the application once it opens a Web page.
-> This means that the OpenID Connect client cannot be used when building an UWP app using Unity 2020.
-> The bug does not occur in Unity 2019.4 and should be fixed in Unity 2021.1.
-> For more information, check the corresponding [bug report](https://issuetracker.unity3d.com/issues/uwp-crash-with-exception-thrown-at-0x00007fffc01d7984-unityplayer-dot-dll-when-application-dot-openurl-is-called).
-
 ## Usage
 
 ### Service Initialization
@@ -313,11 +308,12 @@ To use the local server, e.g. for in-editor testing, enter `http://127.0.0.1`.
 To register a Google client, follow the steps in the [official documentation](https://developers.google.com/identity/openid-connect/openid-connect) to create a new project at the [Google Cloud Console](https://console.cloud.google.com/) for their application from where they can generate their OAuth 2.0 User Credentials (ClientID and Secret). 
 The important part is to add an "Authorization callback URL" which is the redirect URI.
 To use deep linking, enter the protocol to which your app is registered, e.g. `i5://`.
-To use the local server, e.g. for in-editor testing, enter `http://127.0.0.1:52229/code?`.
+To use the local server, e.g. for in-editor testing, enter `http://127.0.0.1:52229/`.
 
 > Note, that Google requires the user to pre-register their redirect URI in their Google Cloud Console project. 
 > For this one has to manually set the listening url to a fixed port. An example for such a url with fixed port number would be `http://127.0.0.1:52229/` as can be seen in the example scene explained below. 
-> In this case, the redirect URI that has to be registered at the Google Cloud Console project would be `http://127.0.0.1:52229/code?`.
+> In this case, the redirect URI that has to be registered at the Google Cloud Console project would be `http://127.0.0.1:52229/`.
+> Older versions of the toolkit appended `code?` to the redirect URI for Google. If you registered a redirect URI ending in `code?`, register it without this suffix.
 
 ## Example Scenes
 
@@ -361,7 +357,7 @@ Press F5 to trigger the login procedure.
 The Google folder contains an example scene for trying out the login at Google.
 First, [register a project at Google](https://console.cloud.google.com/).
 To do so, follow the instructions in the section [Creating a Google client](#creating-a-google-client).
-If you only want to test the demo in the editor, it suffices to create the client with the "Authorization callback URL" `http://127.0.0.1:52229/code?`.
+If you only want to test the demo in the editor, it suffices to create the client with the "Authorization callback URL" `http://127.0.0.1:52229/`.
 Create the second OAuth client with your deep link protocol if you want to deploy the example scene to an app.
 
 Once the client credentials are created, right click in Unity's Asset browser and choose "Create > i5 Toolkit > OpenID Connect Client Data".

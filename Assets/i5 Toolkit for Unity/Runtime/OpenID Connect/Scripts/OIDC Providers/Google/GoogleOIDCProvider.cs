@@ -60,8 +60,6 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
         public override async Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri)
         {
-            redirectUri += "code?";
-
             EndpointsData endpoints = await InitializeEndpointsAsync();
             if (ClientData == null)
             {
@@ -136,7 +134,6 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
             GenerateCSRFToken();
             string responseType = AuthorizationFlow == AuthorizationFlow.AUTHORIZATION_CODE ? "code" : "token";
             string uriScopes = UriUtils.WordArrayToSpaceEscapedString(scopes);
-            redirectUri += "code?";
             string uri = authorizationEndpoint + $"?client_id={ClientData.ClientId}" + $"&response_type={responseType}" +
                     $"&redirect_uri={redirectUri}" + $"&scope={uriScopes}" + $"&state={state}";
             Browser.OpenURL(uri);

@@ -5,6 +5,7 @@ using i5.Toolkit.Core.Utilities;
 using NUnit.Framework;
 using System.Collections;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -53,7 +54,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             IRestConnector restConnector = A.Fake<IRestConnector>();
-            A.CallTo(() => restConnector.PostAsync(A<string>.Ignored, A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+            A.CallTo(() => restConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
                 .Returns(Task.FromResult(new WebResponse<string>("json string", null, 200)));
             ghoidc.RestConnector = restConnector;
             ghoidc.ClientData = A.Fake<ClientData>();
@@ -78,7 +79,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             IRestConnector restConnector = A.Fake<IRestConnector>();
-            A.CallTo(() => restConnector.PostAsync(A<string>.Ignored, A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+            A.CallTo(() => restConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
                 .Returns(Task.FromResult(new WebResponse<string>("my error", 400)));
             ghoidc.RestConnector = restConnector;
             ghoidc.ClientData = A.Fake<ClientData>();
@@ -94,6 +95,70 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             string res = task.Result;
 
             Assert.IsEmpty(res);
+        }
+
+        [UnityTest]
+        public IEnumerator GetAccessCodeFromTokenAsync_ClientDataGiven_SendsCredentialsInBodyNotInUri()
+        {
+            GitHubOidcProvider ghoidc = new GitHubOidcProvider();
+            IRestConnector restConnector = A.Fake<IRestConnector>();
+            string requestUri = null;
+            byte[] requestBody = null;
+            Dictionary<string, string> requestHeaders = null;
+            A.CallTo(() => restConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Invokes((string uri, byte[] body, Dictionary<string, string> headers) =>
+                {
+                    requestUri = uri;
+                    requestBody = body;
+                    requestHeaders = headers;
+                })
+                .Returns(Task.FromResult(new WebResponse<string>("json string", null, 200)));
+            ghoidc.RestConnector = restConnector;
+            ghoidc.ClientData = new ClientData("myClientId", "myClientSecret");
+            IJsonSerializer serializer = A.Fake<IJsonSerializer>();
+            A.CallTo(() => serializer.FromJson<GitHubAuthorizationFlowAnswer>(A<string>.Ignored))
+                .Returns(new GitHubAuthorizationFlowAnswer());
+            ghoidc.JsonSerializer = serializer;
+
+            Task<string> task = ghoidc.GetAccessTokenFromCodeAsync("myCode", "http://127.0.0.1:1234/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual("https://github.com/login/oauth/access_token", requestUri);
+            string body = Encoding.UTF8.GetString(requestBody);
+            StringAssert.Contains("client_secret=myClientSecret", body);
+            StringAssert.Contains("client_id=myClientId", body);
+            StringAssert.Contains("code=myCode", body);
+            Assert.AreEqual("application/x-www-form-urlencoded", requestHeaders["Content-Type"]);
+            Assert.AreEqual("application/json", requestHeaders["Accept"]);
+        }
+
+        [UnityTest]
+        public IEnumerator GetUserInfoAsync_AccessTokenGiven_SendsTokenOnlyInHeader()
+        {
+            GitHubOidcProvider ghoidc = new GitHubOidcProvider();
+            IRestConnector restConnector = A.Fake<IRestConnector>();
+            string requestUri = null;
+            Dictionary<string, string> requestHeaders = null;
+            A.CallTo(() => restConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Invokes((string uri, Dictionary<string, string> headers) =>
+                {
+                    requestUri = uri;
+                    requestHeaders = headers;
+                })
+                .Returns(new WebResponse<string>("answer", null, 200));
+            ghoidc.RestConnector = restConnector;
+            IJsonSerializer serializer = A.Fake<IJsonSerializer>();
+            A.CallTo(() => serializer.FromJson<GitHubUserInfo>(A<string>.Ignored))
+                .Returns(new GitHubUserInfo("tester", "tester@test.com"));
+            ghoidc.JsonSerializer = serializer;
+
+            Task<IUserInfo> task = ghoidc.GetUserInfoAsync("myAccessToken");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual("https://api.github.com/user", requestUri);
+            Assert.AreEqual("token myAccessToken", requestHeaders["Authorization"]);
         }
 
         [Test]

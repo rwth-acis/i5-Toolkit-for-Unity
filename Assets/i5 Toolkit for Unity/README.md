@@ -45,7 +45,7 @@ The i5 Toolkit provides a series of modules and features that can be used in pro
 
 ## Setup
 
-Minimum Unity version: 2019.4.
+Minimum Unity version: Unity 6 (6000.0).
 
 There are different ways to add the package to a project.
 

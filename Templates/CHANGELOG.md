@@ -2,6 +2,17 @@
 
 This document keeps track of the changes between versions of the toolkit.
 
+## Unreleased
+
+### Changed
+- Raised the minimum Unity version to Unity 6 (6000.0)
+- The GitHub OpenID Connect provider now sends the client credentials and the authorization code in the body of the token request instead of the URL query
+- The GitHub OpenID Connect provider no longer sends the access token as a URL query parameter when fetching user information; it is only sent in the Authorization header
+
+### Fixed
+- Fixed the Google OpenID Connect provider appending `code?` to the redirect URI which caused Google to reject the login, e.g., with custom URI schemes on Android (based on PR #27 by @kantagara).
+  If you registered a redirect URI ending in `code?` in the Google Cloud Console, register the redirect URI without this suffix instead, e.g., `http://127.0.0.1:52229/`
+
 ## 1.9.6 (2025-06-19)
 
 ### Added

@@ -152,13 +152,51 @@ The <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> has to be configure
 One way to initialize it is to attach a <xref:UnityEngine.MonoBehaviour> script to the button UI object in the scene that triggers the login.
 The script has a public field where you can reference the client credentials.
 Once the button is clicked, first create an instance of the <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> that should be used and assign the client credentials.
-After that, assign the instance to the xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> property of the service.
+After that, assign the instance to the <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> property of the service.
 
 Before starting the login process, subscribe to the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event to get notified once the login procedure is completed.
 To start the login process, call the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.OpenLoginPageAsync> method of the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService>.
 This will show the login page of the provider to the user in the system's default browser.
 Once the user is logged in, all the necessary redirects and requests to get the access token are made automatically.
 After the login process has finished successfully, the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event is raised.
+
+#### Accessing the Tokens
+
+The <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event provides <xref:i5.Toolkit.Core.OpenIDConnectClient.LoginCompletedEventArgs> that contain the tokens which the provider issued.
+The same tokens are available in the service's <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.Tokens> property as long as the user is logged in (the property is `null` otherwise).
+The <xref:i5.Toolkit.Core.OpenIDConnectClient.OidcTokens> contain:
+
+| Property | Description |
+|----------|-------------|
+| `AccessToken` | The access token for accessing protected resources |
+| `IdToken` | The ID token (a JSON Web Token) with information about the user, e.g., to log in at other services like Firebase Authentication; `null` if the provider did not send one |
+| `RefreshToken` | The refresh token; `null` if the provider did not send one |
+| `ExpiresAt` | The time (UTC) at which the access token expires; `null` if the provider did not send a lifetime |
+| `Scopes` | The scopes that the provider granted |
+
+```csharp
+ServiceManager.GetService<OpenIDConnectService>().LoginCompleted += OnLoginCompleted;
+
+private void OnLoginCompleted(object sender, LoginCompletedEventArgs e)
+{
+    string idToken = e.Tokens.IdToken;
+    if (idToken != null)
+    {
+        // e.g. hand the ID token to another service
+    }
+}
+```
+
+> Treat the tokens like passwords: do not write them to logs and do not store them unprotected.
+
+> Providers only issue refresh tokens if the client is configured for it, e.g., Google only sends a refresh token if offline access is requested.
+> Details on using refresh tokens will follow.
+
+If you write your own provider, implement <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAuthorizationAnswerAsync(System.String,System.String)> to deliver all tokens.
+If you do not implement it, a default implementation uses <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAccessTokenFromCodeAsync(System.String,System.String)> and the tokens only contain the access token.
+<xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAccessTokenFromCodeAsync(System.String,System.String)> is obsolete and will be removed in a future major version.
+If you call it in your own code, call <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAuthorizationAnswerAsync(System.String,System.String)> instead and read the access token from its answer.
+If you derive from <xref:i5.Toolkit.Core.OpenIDConnectClient.AbstractOidcProvider>, you can instead customize the token request by overriding `ParseTokenResponse` and `CreateTokenRequestHeaders`.
 
 
 ### Bringing the Application Back into Focus

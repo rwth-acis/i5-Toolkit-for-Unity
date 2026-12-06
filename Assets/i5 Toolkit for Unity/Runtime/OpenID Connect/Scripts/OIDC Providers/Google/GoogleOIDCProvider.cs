@@ -53,49 +53,13 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         }
 
         /// <summary>
-        /// Gets the access token based on a previously retrieved authorization code
+        /// Parses the answer of the token endpoint as a Google answer
         /// </summary>
-        /// <param name="code">The authorization code</param>
-        /// <param name="redirectUri">The redirect URI which was used during the login</param>
-        /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
-        public override async Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri)
+        /// <param name="json">The JSON content of the answer</param>
+        /// <returns>Returns the parsed answer or null if the content could not be parsed</returns>
+        protected override AbstractAuthorizationFlowAnswer ParseTokenResponse(string json)
         {
-            EndpointsData endpoints = await InitializeEndpointsAsync();
-            if (ClientData == null)
-            {
-                i5Debug.LogError("No client data supplied for the OpenID Connect Client.\n" +
-                    "Initialize this provider with an OpenID Connect Data file.", this);
-                return "";
-            }
-
-            WWWForm form = new WWWForm();
-            form.AddField("code", code);
-            form.AddField("client_id", ClientData.ClientId);
-            form.AddField("client_secret", ClientData.ClientSecret);
-            form.AddField("redirect_uri", redirectUri);
-            form.AddField("grant_type", "authorization_code");
-
-            Dictionary<string, string> headers = new Dictionary<string, string>()
-            {
-                { "Content-Type", "application/x-www-form-urlencoded" }
-            };
-            WebResponse<string> response = await RestConnector.PostAsync(tokenEndpoint, form.data, headers);
-            if (response.Successful)
-            {
-                GoogleAuthorizationFlowAnswer answer =
-                    JsonSerializer.FromJson<GoogleAuthorizationFlowAnswer>(response.Content);
-                if (answer == null)
-                {
-                    i5Debug.LogError("Could not parse access token in code flow answer", this);
-                    return "";
-                }
-                return answer.access_token;
-            }
-            else
-            {
-                i5Debug.LogError(response.ErrorMessage + ": " + response.Content, this);
-                return "";
-            }
+            return JsonSerializer.FromJson<GoogleAuthorizationFlowAnswer>(json);
         }
 
         /// <summary>

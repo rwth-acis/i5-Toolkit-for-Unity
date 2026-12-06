@@ -62,7 +62,7 @@ namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
             }
         }
 
-        private async void MultiProviderTester_LearningLayersLoginCompleted(object sender, EventArgs e)
+        private async void MultiProviderTester_LearningLayersLoginCompleted(object sender, LoginCompletedEventArgs e)
         {
             i5Debug.Log("Login completed", this);
             LearningLayersOidcService lloidcService = ServiceManager.GetService<LearningLayersOidcService>();
@@ -75,7 +75,7 @@ namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
                 + " (username: " + userInfo.Username + ") with the mail address " + userInfo.Email, this);
         }
 
-        private async void MultiProviderTester_GitHubLoginCompleted(object sender, EventArgs e)
+        private async void MultiProviderTester_GitHubLoginCompleted(object sender, LoginCompletedEventArgs e)
         {
             i5Debug.Log("Login completed", this);
             GitHubOidcService ghoidcService = ServiceManager.GetService<GitHubOidcService>();

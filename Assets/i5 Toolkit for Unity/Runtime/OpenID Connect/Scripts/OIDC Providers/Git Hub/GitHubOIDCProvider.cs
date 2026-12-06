@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using UnityEngine;
 
 namespace i5.Toolkit.Core.OpenIDConnectClient
 {
@@ -25,51 +24,25 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 
 
         /// <summary>
-        /// Gets the access token based on a previously retrieved authorization code
+        /// Creates the HTTP headers for a request to the token endpoint
+        /// GitHub additionally needs the Accept header so that the answer is sent as JSON
         /// </summary>
-        /// <param name="code">The authorization code</param>
-        /// <param name="redirectUri">The redirect URI which was used during the login</param>
-        /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
-        public override async Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri)
+        /// <returns>Returns the headers as a dictionary</returns>
+        protected override Dictionary<string, string> CreateTokenRequestHeaders()
         {
-            if (ClientData == null)
-            {
-                i5Debug.LogError("No client data supplied for the OpenID Connect Client.\n" +
-                    "Initialize this provider with an OpenID Connect Data file.", this);
-                return "";
-            }
+            Dictionary<string, string> headers = base.CreateTokenRequestHeaders();
+            headers["Accept"] = "application/json";
+            return headers;
+        }
 
-            WWWForm form = new WWWForm();
-            form.AddField("client_id", ClientData.ClientId);
-            form.AddField("client_secret", ClientData.ClientSecret);
-            form.AddField("redirect_uri", redirectUri);
-            form.AddField("code", code);
-            form.AddField("grant_type", "authorization_code");
-
-            Dictionary<string, string> headers = new Dictionary<string, string>()
-            {
-                { "Content-Type", "application/x-www-form-urlencoded" },
-                { "Accept", "application/json" }
-            };
-            WebResponse<string> response = await RestConnector.PostAsync(tokenEndpoint, form.data, headers);
-
-            if (response.Successful)
-            {
-                string response_content = response.Content;
-                GitHubAuthorizationFlowAnswer answer =
-                    JsonSerializer.FromJson<GitHubAuthorizationFlowAnswer>(response_content);
-                if (answer == null)
-                {
-                    i5Debug.LogError("Could not parse access token in code flow answer", this);
-                    return "";
-                }
-                return answer.access_token;
-            }
-            else
-            {
-                i5Debug.LogError(response.ErrorMessage + ": " + response.Content, this);
-                return "";
-            }
+        /// <summary>
+        /// Parses the answer of the token endpoint as a GitHub answer
+        /// </summary>
+        /// <param name="json">The JSON content of the answer</param>
+        /// <returns>Returns the parsed answer or null if the content could not be parsed</returns>
+        protected override AbstractAuthorizationFlowAnswer ParseTokenResponse(string json)
+        {
+            return JsonSerializer.FromJson<GitHubAuthorizationFlowAnswer>(json);
         }
 
         /// <summary>

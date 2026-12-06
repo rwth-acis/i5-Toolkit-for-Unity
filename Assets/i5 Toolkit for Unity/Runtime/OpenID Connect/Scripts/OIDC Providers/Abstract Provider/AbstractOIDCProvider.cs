@@ -156,43 +156,107 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
         /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
+        /// <remarks>Obsolete: use or override <see cref="GetAuthorizationAnswerAsync(string, string)"/> instead.
+        /// This method will be removed in a future major version.</remarks>
+        [Obsolete("Use GetAuthorizationAnswerAsync instead and read the access token from its answer. This method will be removed in a future major version.")]
         public virtual async Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri)
+        {
+            AbstractAuthorizationFlowAnswer answer = await GetAuthorizationAnswerAsync(code, redirectUri);
+            return answer?.access_token ?? "";
+        }
+
+        /// <summary>
+        /// Gets the complete answer of the token endpoint based on a previously retrieved authorization code
+        /// </summary>
+        /// <param name="code">The authorization code</param>
+        /// <param name="redirectUri">The redirect URI which was used during the login</param>
+        /// <returns>Returns the authorization answer if the request was successful and the answer contains an access token;
+        /// otherwise null (the reason is logged as an error)</returns>
+        public virtual Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri)
+        {
+            return SendTokenRequestAsync(new Dictionary<string, string>()
+            {
+                { "grant_type", "authorization_code" },
+                { "redirect_uri", redirectUri },
+                { "code", code }
+            });
+        }
+
+        /// <summary>
+        /// Sends a request to the token endpoint with the client credentials and the given form fields
+        /// and parses the answer. This is the only place that posts to the token endpoint.
+        /// </summary>
+        /// <param name="fields">The form fields of the request, e.g. the grant type and the authorization code</param>
+        /// <returns>Returns the parsed answer if the request was successful and the answer contains an access token;
+        /// otherwise null (the reason is logged as an error)</returns>
+        protected virtual async Task<AbstractAuthorizationFlowAnswer> SendTokenRequestAsync(Dictionary<string, string> fields)
         {
             if (ClientData == null)
             {
                 i5Debug.LogError("No client data supplied for the OpenID Connect Client.\n" +
                     "Initialize this provider with an OpenID Connect Data file.", this);
-                return "";
+                return null;
+            }
+
+            if (string.IsNullOrEmpty(tokenEndpoint))
+            {
+                await InitializeEndpointsAsync();
             }
 
             WWWForm form = new WWWForm();
             form.AddField("client_id", ClientData.ClientId);
             form.AddField("client_secret", ClientData.ClientSecret);
-            form.AddField("grant_type", "authorization_code");
-            form.AddField("redirect_uri", redirectUri);
-            form.AddField("code", code);
+            foreach (KeyValuePair<string, string> field in fields)
+            {
+                form.AddField(field.Key, field.Value);
+            }
 
-            Dictionary<string, string> headers = new Dictionary<string, string>()
+            WebResponse<string> response = await RestConnector.PostAsync(tokenEndpoint, form.data, CreateTokenRequestHeaders());
+            if (!response.Successful)
+            {
+                i5Debug.LogError(response.ErrorMessage + ": " + response.Content, this);
+                return null;
+            }
+
+            AbstractAuthorizationFlowAnswer answer = ParseTokenResponse(response.Content);
+            if (answer == null)
+            {
+                i5Debug.LogError("Could not parse the token response", this);
+                return null;
+            }
+            if (!string.IsNullOrEmpty(answer.error))
+            {
+                i5Debug.LogError("The token endpoint returned an error: " + answer.error + " " + answer.error_description, this);
+                return null;
+            }
+            if (string.IsNullOrEmpty(answer.access_token))
+            {
+                i5Debug.LogError("The token response did not contain an access token", this);
+                return null;
+            }
+            return answer;
+        }
+
+        /// <summary>
+        /// Creates the HTTP headers for a request to the token endpoint
+        /// </summary>
+        /// <returns>Returns the headers as a dictionary</returns>
+        protected virtual Dictionary<string, string> CreateTokenRequestHeaders()
+        {
+            return new Dictionary<string, string>()
             {
                 { "Content-Type", "application/x-www-form-urlencoded" }
             };
-            WebResponse<string> response = await RestConnector.PostAsync(tokenEndpoint, form.data, headers);
-            if (response.Successful)
-            {
-                AbstractAuthorizationFlowAnswer answer =
-                    JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(response.Content);
-                if (answer == null)
-                {
-                    i5Debug.LogError("Could not parse access token in code flow answer", this);
-                    return "";
-                }
-                return answer.access_token;
-            }
-            else
-            {
-                Debug.LogError(response.ErrorMessage + ": " + response.Content);
-                return "";
-            }
+        }
+
+        /// <summary>
+        /// Parses the content of an answer of the token endpoint
+        /// </summary>
+        /// <param name="json">The JSON content of the answer</param>
+        /// <returns>Returns the parsed answer or null if the content could not be parsed</returns>
+        protected virtual AbstractAuthorizationFlowAnswer ParseTokenResponse(string json)
+        {
+            return JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(json);
         }
 
         /// <summary>

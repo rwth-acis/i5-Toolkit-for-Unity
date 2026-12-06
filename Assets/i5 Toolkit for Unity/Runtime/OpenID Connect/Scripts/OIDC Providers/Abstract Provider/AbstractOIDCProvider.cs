@@ -156,6 +156,9 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
         /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
+        /// <remarks>Obsolete: use or override <see cref="GetAuthorizationAnswerAsync(string, string)"/> instead.
+        /// This method will be removed in a future major version.</remarks>
+        [Obsolete("Use GetAuthorizationAnswerAsync instead and read the access token from its answer. This method will be removed in a future major version.")]
         public virtual async Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri)
         {
             AbstractAuthorizationFlowAnswer answer = await GetAuthorizationAnswerAsync(code, redirectUri);

@@ -1,5 +1,6 @@
 ﻿using i5.Toolkit.Core.Utilities;
 using i5.Toolkit.Core.Utilities.ContentLoaders;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -53,6 +54,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
         /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
+        /// <remarks>Obsolete: implement <see cref="GetAuthorizationAnswerAsync(string, string)"/> instead,
+        /// which also delivers the ID token, refresh token and expiry time.
+        /// This method will be removed in a future major version.</remarks>
+        [Obsolete("Use GetAuthorizationAnswerAsync instead and read the access token from its answer. This method will be removed in a future major version.")]
         Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri);
 
         /// <summary>
@@ -67,7 +72,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// it returns an answer that only contains the access token, or null if no token was retrieved.</remarks>
         async Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri)
         {
+            // fallback for existing providers that only implement the obsolete method
+#pragma warning disable CS0618
             string accessToken = await GetAccessTokenFromCodeAsync(code, redirectUri);
+#pragma warning restore CS0618
             if (string.IsNullOrEmpty(accessToken))
             {
                 return null;

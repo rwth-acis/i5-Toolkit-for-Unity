@@ -32,24 +32,22 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator GetAccessCodeFromTokenAsync_NoClientData_ReturnsEmptyString()
+        public IEnumerator GetAuthorizationAnswerAsync_NoClientData_ReturnsNull()
         {
             LearningLayersOidcProvider lloidc = CreateProvider();
 
             LogAssert.Expect(LogType.Error, 
                 new Regex(@"\w*No client data supplied for the OpenID Connect Client\w*"));
 
-            Task<string> task = lloidc.GetAccessTokenFromCodeAsync("", "");
+            Task<AbstractAuthorizationFlowAnswer> task = lloidc.GetAuthorizationAnswerAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            string res = task.Result;
-
-            Assert.IsEmpty(res);
+            Assert.IsNull(task.Result);
         }
 
         [UnityTest]
-        public IEnumerator GetAccessCodeFromTokenAsync_WebResponseSuccess_ReturnsToken()
+        public IEnumerator GetAuthorizationAnswerAsync_WebResponseSuccess_ReturnsAnswer()
         {
             LearningLayersOidcProvider lloidc = CreateProvider();
             A.CallTo(() => lloidc.RestConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
@@ -60,17 +58,15 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => lloidc.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(answer);
 
-            Task<string> task = lloidc.GetAccessTokenFromCodeAsync("", "");
+            Task<AbstractAuthorizationFlowAnswer> task = lloidc.GetAuthorizationAnswerAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            string res = task.Result;
-
-            Assert.AreEqual(answer.access_token, res);
+            Assert.AreEqual(answer.access_token, task.Result.access_token);
         }
 
         [UnityTest]
-        public IEnumerator GetAccessCodeFromTokenAsync_WebResponseFailed_ReturnsEmptyToken()
+        public IEnumerator GetAuthorizationAnswerAsync_WebResponseFailed_ReturnsNull()
         {
             LearningLayersOidcProvider lloidc = CreateProvider();
             A.CallTo(() => lloidc.RestConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
@@ -80,13 +76,11 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             LogAssert.Expect(LogType.Error,
                 new Regex(@"\w*my error\w*"));
 
-            Task<string> task = lloidc.GetAccessTokenFromCodeAsync("", "");
+            Task<AbstractAuthorizationFlowAnswer> task = lloidc.GetAuthorizationAnswerAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            string res = task.Result;
-
-            Assert.IsEmpty(res);
+            Assert.IsNull(task.Result);
         }
 
         [Test]

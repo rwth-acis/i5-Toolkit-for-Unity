@@ -207,7 +207,10 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
 
+            // the obsolete method must keep working until it is removed
+#pragma warning disable CS0618
             Task<string> task = provider.GetAccessTokenFromCodeAsync("myCode", "http://127.0.0.1/");
+#pragma warning restore CS0618
 
             yield return AsyncTest.WaitForTask(task);
 

@@ -31,7 +31,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator GetAccessTokenFromCodeAsync_RedirectUriGiven_SendsRedirectUriUnchanged()
+        public IEnumerator GetAuthorizationAnswerAsync_RedirectUriGiven_SendsRedirectUriUnchanged()
         {
             GoogleOidcProvider googleOidc = CreateProvider();
             googleOidc.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -44,11 +44,11 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => googleOidc.JsonSerializer.FromJson<GoogleAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(answer);
 
-            Task<string> task = googleOidc.GetAccessTokenFromCodeAsync("myCode", "http://127.0.0.1:52229/");
+            Task<AbstractAuthorizationFlowAnswer> task = googleOidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:52229/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.AreEqual("myAccessToken", task.Result);
+            Assert.AreEqual("myAccessToken", task.Result.access_token);
             string body = UnityWebRequest.UnEscapeURL(Encoding.UTF8.GetString(requestBody));
             StringAssert.Contains("redirect_uri=http://127.0.0.1:52229/&", body);
             StringAssert.DoesNotContain("code?", body);

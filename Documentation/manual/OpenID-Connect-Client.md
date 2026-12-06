@@ -194,6 +194,8 @@ private void OnLoginCompleted(object sender, LoginCompletedEventArgs e)
 
 If you write your own provider, implement <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAuthorizationAnswerAsync(System.String,System.String)> to deliver all tokens.
 If you do not implement it, a default implementation uses <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAccessTokenFromCodeAsync(System.String,System.String)> and the tokens only contain the access token.
+<xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAccessTokenFromCodeAsync(System.String,System.String)> is obsolete and will be removed in a future major version.
+If you call it in your own code, call <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAuthorizationAnswerAsync(System.String,System.String)> instead and read the access token from its answer.
 If you derive from <xref:i5.Toolkit.Core.OpenIDConnectClient.AbstractOidcProvider>, you can instead customize the token request by overriding `ParseTokenResponse` and `CreateTokenRequestHeaders`.
 
 

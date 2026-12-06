@@ -11,6 +11,7 @@ This document keeps track of the changes between versions of the toolkit.
 ### Changed
 - `LoginCompleted` of the OpenID Connect service is now an `EventHandler<LoginCompletedEventArgs>` that provides the received tokens. Existing `(object, EventArgs)` handlers keep working; custom implementations of `IOpenIDConnectService` have to be updated
 - The OpenID Connect service now calls `GetAuthorizationAnswerAsync` instead of `GetAccessTokenFromCodeAsync`. Custom providers that derive from `AbstractOidcProvider` and override `GetAccessTokenFromCodeAsync` have to override `GetAuthorizationAnswerAsync` (or `ParseTokenResponse`) instead
+- `GetAccessTokenFromCodeAsync` of `IOidcProvider` and `AbstractOidcProvider` is now marked as obsolete and will be removed in a future major version. Use `GetAuthorizationAnswerAsync` instead and read the access token from its answer
 - The token request is now implemented only once in `AbstractOidcProvider` (the Google and GitHub providers customize it); the token response model `AbstractAuthorizationFlowAnswer` now also contains `expires_in`, `refresh_token`, `id_token`, `error` and `error_description`
 - `GoogleAuthorizationFlowAnswer.expires_in` is now an `int` (inherited from `AbstractAuthorizationFlowAnswer`) instead of a `string`
 - `OpenIDConnectService.AccessToken` is `null` instead of an empty string if no user is logged in (e.g. after logging out)

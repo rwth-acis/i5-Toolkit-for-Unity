@@ -73,6 +73,53 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         }
 
         /// <summary>
+        /// Gets the complete authorization answer based on a previously retrieved authorization code
+        /// </summary>
+        /// <param name="code">The authorization code</param>
+        /// <param name="redirectUri">The redirect URI which was used during the login</param>
+        /// <returns>Returns the complete authorization answer if the request was successful; otherwise null</returns>
+        public override async Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri)
+        {
+            if (ClientData == null)
+            {
+                i5Debug.LogError("No client data supplied for the OpenID Connect Client.\n" +
+                    "Initialize this provider with an OpenID Connect Data file.", this);
+                return null;
+            }
+
+            WWWForm form = new WWWForm();
+            form.AddField("client_id", ClientData.ClientId);
+            form.AddField("client_secret", ClientData.ClientSecret);
+            form.AddField("redirect_uri", redirectUri);
+            form.AddField("code", code);
+            form.AddField("grant_type", "authorization_code");
+
+            Dictionary<string, string> headers = new Dictionary<string, string>()
+            {
+                { "Content-Type", "application/x-www-form-urlencoded" },
+                { "Accept", "application/json" }
+            };
+            WebResponse<string> response = await RestConnector.PostAsync(tokenEndpoint, form.data, headers);
+
+            if (response.Successful)
+            {
+                GitHubAuthorizationFlowAnswer answer =
+                    JsonSerializer.FromJson<GitHubAuthorizationFlowAnswer>(response.Content);
+                if (answer == null)
+                {
+                    i5Debug.LogError("Could not parse access token in code flow answer", this);
+                    return null;
+                }
+                return answer;
+            }
+            else
+            {
+                i5Debug.LogError(response.ErrorMessage + ": " + response.Content, this);
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Gets information about the logged in user from the GitHub provider
         /// </summary>
         /// <param name="accessToken">The access token to authenticate the user</param>

@@ -271,7 +271,8 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 			if (OidcProvider.AuthorizationFlow == AuthorizationFlow.AUTHORIZATION_CODE)
 			{
 				string authorizationCode = OidcProvider.GetAuthorizationCode(eventArgs.RedirectParameters);
-				AccessToken = await OidcProvider.GetAccessTokenFromCodeAsync(authorizationCode, eventArgs.RedirectUri);
+				AbstractAuthorizationFlowAnswer answer = await OidcProvider.GetAuthorizationAnswerAsync(authorizationCode, eventArgs.RedirectUri);
+				AccessToken = answer?.access_token;
 			}
 			else
 			{

@@ -160,7 +160,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(null);
 
-            LogAssert.Expect(LogType.Error, new Regex(@"\w*Could not parse access token\w*"));
+            LogAssert.Expect(LogType.Error, new Regex(@"\w*Could not parse the token response\w*"));
 
             Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("", "");
 

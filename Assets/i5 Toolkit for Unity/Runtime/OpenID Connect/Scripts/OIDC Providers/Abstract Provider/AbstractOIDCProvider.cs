@@ -221,7 +221,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
             AbstractAuthorizationFlowAnswer answer = ParseTokenResponse(response.Content);
             if (answer == null)
             {
-                i5Debug.LogError("Could not parse access token in code flow answer", this);
+                i5Debug.LogError("Could not parse the token response", this);
                 return null;
             }
             if (!string.IsNullOrEmpty(answer.error))

@@ -54,6 +54,27 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             StringAssert.DoesNotContain("code?", body);
         }
 
+        [UnityTest]
+        public IEnumerator GetAuthorizationAnswerAsync_Success_ReturnsGoogleAnswerWithIdToken()
+        {
+            GoogleOidcProvider googleOidc = CreateProvider();
+            googleOidc.ClientData = new ClientData("myClientId", "myClientSecret");
+            A.CallTo(() => googleOidc.RestConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Returns(Task.FromResult(new WebResponse<string>("json string", null, 200)));
+            GoogleAuthorizationFlowAnswer answer = new GoogleAuthorizationFlowAnswer();
+            answer.access_token = "myAccessToken";
+            answer.id_token = "myIdToken";
+            A.CallTo(() => googleOidc.JsonSerializer.FromJson<GoogleAuthorizationFlowAnswer>(A<string>.Ignored))
+                .Returns(answer);
+
+            Task<AbstractAuthorizationFlowAnswer> task = googleOidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:52229/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsInstanceOf<GoogleAuthorizationFlowAnswer>(task.Result);
+            Assert.AreEqual("myIdToken", task.Result.id_token);
+        }
+
         private GoogleOidcProvider CreateProvider()
         {
             GoogleOidcProvider googleOidc = new GoogleOidcProvider();

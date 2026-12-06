@@ -4,12 +4,22 @@ This document keeps track of the changes between versions of the toolkit.
 
 ## Unreleased
 
+### Added
+- Added `OidcTokens` and `OpenIDConnectService.Tokens` (also on `IOpenIDConnectService`) which give access to the access token, ID token, refresh token, granted scopes and expiry time of a login (based on PR #27 by @kantagara)
+- Added `IOidcProvider.GetAuthorizationAnswerAsync` which returns the complete answer of the token endpoint; it has a default implementation so that existing custom providers keep working
+
 ### Changed
+- `LoginCompleted` of the OpenID Connect service is now an `EventHandler<LoginCompletedEventArgs>` that provides the received tokens. Existing `(object, EventArgs)` handlers keep working; custom implementations of `IOpenIDConnectService` have to be updated
+- The OpenID Connect service now calls `GetAuthorizationAnswerAsync` instead of `GetAccessTokenFromCodeAsync`. Custom providers that derive from `AbstractOidcProvider` and override `GetAccessTokenFromCodeAsync` have to override `GetAuthorizationAnswerAsync` (or `ParseTokenResponse`) instead
+- The token request is now implemented only once in `AbstractOidcProvider` (the Google and GitHub providers customize it); the token response model `AbstractAuthorizationFlowAnswer` now also contains `expires_in`, `refresh_token`, `id_token`, `error` and `error_description`
+- `GoogleAuthorizationFlowAnswer.expires_in` is now an `int` (inherited from `AbstractAuthorizationFlowAnswer`) instead of a `string`
+- `OpenIDConnectService.AccessToken` is `null` instead of an empty string if no user is logged in (e.g. after logging out)
 - Raised the minimum Unity version to Unity 6 (6000.0)
 - The GitHub OpenID Connect provider now sends the client credentials and the authorization code in the body of the token request instead of the URL query
 - The GitHub OpenID Connect provider no longer sends the access token as a URL query parameter when fetching user information; it is only sent in the Authorization header
 
 ### Fixed
+- Token responses that contain an `error` (e.g. from GitHub, which answers with HTTP 200) or no access token are now treated as a failed login instead of an empty access token
 - Fixed the Google OpenID Connect provider appending `code?` to the redirect URI which caused Google to reject the login, e.g., with custom URI schemes on Android (based on PR #27 by @kantagara).
   If you registered a redirect URI ending in `code?` in the Google Cloud Console, register the redirect URI without this suffix instead, e.g., `http://127.0.0.1:52229/`
 

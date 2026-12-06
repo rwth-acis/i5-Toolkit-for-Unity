@@ -24,10 +24,14 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
             }
         }
 
-        private async void OpenIDConnectTester_LoginCompleted(object sender, System.EventArgs e)
+        private async void OpenIDConnectTester_LoginCompleted(object sender, LoginCompletedEventArgs e)
         {
             i5Debug.Log("Login completed", this);
-            i5Debug.Log(ServiceManager.GetService<OpenIDConnectService>().AccessToken, this);
+            // do not log the token values themselves, they are credentials
+            i5Debug.Log("Access token received (length " + e.Tokens.AccessToken.Length + "), expires at (UTC): "
+                + (e.Tokens.ExpiresAt?.ToString("u") ?? "unknown"), this);
+            i5Debug.Log("ID token received: " + (e.Tokens.IdToken != null)
+                + ", refresh token received: " + (e.Tokens.RefreshToken != null), this);
             ServiceManager.GetService<OpenIDConnectService>().LoginCompleted -= OpenIDConnectTester_LoginCompleted;
             isSubscribedToOidc = false;
 

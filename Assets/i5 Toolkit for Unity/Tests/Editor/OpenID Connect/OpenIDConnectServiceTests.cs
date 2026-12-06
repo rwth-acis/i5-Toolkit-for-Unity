@@ -3,6 +3,7 @@ using i5.Toolkit.Core.Editor.TestHelpers;
 using i5.Toolkit.Core.OpenIDConnectClient;
 using i5.Toolkit.Core.TestHelpers;
 using NUnit.Framework;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
@@ -78,7 +79,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             oidc.ServerListener = A.Fake<IRedirectServerListener>();
-            typeof(OpenIDConnectService).GetProperty("AccessToken").SetValue(oidc, "abcd");
+            oidc.LoginWithAccessToken("abcd");
 
             int eventCalls = 0;
             oidc.LogoutCompleted += delegate
@@ -194,8 +195,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider oidcProvider = A.Fake<IOidcProvider>();
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
-            A.CallTo(() => oidcProvider.GetAccessTokenFromCodeAsync(A<string>.Ignored, A<string>.Ignored))
-                .Returns(Task.FromResult("myAccessToken"));
+            A.CallTo(() => oidcProvider.GetAuthorizationAnswerAsync(A<string>.Ignored, A<string>.Ignored))
+                .Returns(Task.FromResult(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" }));
             oidc.OidcProvider = oidcProvider;
             IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
             oidc.ServerListener = serverListener;
@@ -218,8 +219,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider oidcProvider = A.Fake<IOidcProvider>();
             A.CallTo(() => oidcProvider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).Returns("myCode");
-            A.CallTo(() => oidcProvider.GetAccessTokenFromCodeAsync(A<string>.Ignored, A<string>.Ignored))
-                .Returns(Task.FromResult("myAccessToken"));
+            A.CallTo(() => oidcProvider.GetAuthorizationAnswerAsync(A<string>.Ignored, A<string>.Ignored))
+                .Returns(Task.FromResult(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" }));
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
             oidc.OidcProvider = oidcProvider;
             IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
@@ -234,7 +235,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             oidc.Update();
 
-            A.CallTo(() => oidcProvider.GetAccessTokenFromCodeAsync("myCode", A<string>.Ignored)).MustHaveHappenedOnceExactly();
+            A.CallTo(() => oidcProvider.GetAuthorizationAnswerAsync("myCode", A<string>.Ignored)).MustHaveHappenedOnceExactly();
             Assert.AreEqual("myAccessToken", oidc.AccessToken);
         }
 
@@ -294,8 +295,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider oidcProvider = A.Fake<IOidcProvider>();
-            A.CallTo(() => oidcProvider.GetAccessTokenFromCodeAsync(A<string>.Ignored, A<string>.Ignored))
-                .Returns(Task.FromResult("myAccessToken"));
+            A.CallTo(() => oidcProvider.GetAuthorizationAnswerAsync(A<string>.Ignored, A<string>.Ignored))
+                .Returns(Task.FromResult(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" }));
             oidc.OidcProvider = oidcProvider;
             IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
             oidc.ServerListener = serverListener;
@@ -316,14 +317,178 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.AreEqual(1, eventCalls);
         }
 
+        [UnityTest]
+        public IEnumerator OnRedirect_AuthFlowSuccess_TokensContainAllValues()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            IOidcProvider oidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer()
+            {
+                access_token = "myAccessToken",
+                token_type = "Bearer",
+                id_token = "myIdToken",
+                refresh_token = "myRefreshToken",
+                scope = "openid profile",
+                expires_in = 3600
+            });
+            oidc.OidcProvider = oidcProvider;
+            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
+            oidc.ServerListener = serverListener;
+
+            DateTime before = DateTime.UtcNow;
+            yield return ReceiveRedirect(oidc, serverListener);
+            DateTime after = DateTime.UtcNow;
+
+            Assert.IsNotNull(oidc.Tokens);
+            Assert.AreEqual("myAccessToken", oidc.Tokens.AccessToken);
+            Assert.AreEqual("Bearer", oidc.Tokens.TokenType);
+            Assert.AreEqual("myIdToken", oidc.Tokens.IdToken);
+            Assert.AreEqual("myRefreshToken", oidc.Tokens.RefreshToken);
+            CollectionAssert.AreEqual(new[] { "openid", "profile" }, oidc.Tokens.Scopes);
+            Assert.IsTrue(oidc.Tokens.ExpiresAt.HasValue);
+            Assert.GreaterOrEqual(oidc.Tokens.ExpiresAt.Value, before.AddSeconds(3600));
+            Assert.LessOrEqual(oidc.Tokens.ExpiresAt.Value, after.AddSeconds(3600));
+        }
+
+        [UnityTest]
+        public IEnumerator OnRedirect_AuthFlowSuccess_EventArgsContainTokens()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
+            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
+            oidc.ServerListener = serverListener;
+            LoginCompletedEventArgs receivedArgs = null;
+            oidc.LoginCompleted += (sender, args) => receivedArgs = args;
+
+            yield return ReceiveRedirect(oidc, serverListener);
+
+            Assert.IsNotNull(receivedArgs);
+            Assert.IsNotNull(oidc.Tokens);
+            Assert.AreSame(oidc.Tokens, receivedArgs.Tokens);
+        }
+
+        [UnityTest]
+        public IEnumerator OnRedirect_TokenRequestFailed_NotLoggedInNoEvent()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(null);
+            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
+            oidc.ServerListener = serverListener;
+            int eventCalls = 0;
+            oidc.LoginCompleted += delegate { eventCalls++; };
+
+            LogAssert.Expect(LogType.Error, new Regex(@"\w*The access token is empty\w*"));
+
+            yield return ReceiveRedirect(oidc, serverListener);
+
+            Assert.IsNull(oidc.Tokens);
+            Assert.IsFalse(oidc.IsLoggedIn);
+            Assert.AreEqual(0, eventCalls);
+        }
+
+        [UnityTest]
+        public IEnumerator OnRedirect_ProviderWithDefaultImplementation_LogsIn()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = new TokenOnlyOidcProvider() { AccessTokenToReturn = "myAccessToken" };
+            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
+            oidc.ServerListener = serverListener;
+
+            yield return ReceiveRedirect(oidc, serverListener);
+
+            Assert.IsTrue(oidc.IsLoggedIn);
+            Assert.AreEqual("myAccessToken", oidc.Tokens.AccessToken);
+            Assert.IsNull(oidc.Tokens.IdToken);
+            Assert.IsNull(oidc.Tokens.RefreshToken);
+            Assert.IsNull(oidc.Tokens.ExpiresAt);
+        }
+
+        [UnityTest]
+        public IEnumerator OnRedirect_ImplicitFlow_TokensOnlyContainAccessToken()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            IOidcProvider oidcProvider = A.Fake<IOidcProvider>();
+            A.CallTo(() => oidcProvider.GetAccessToken(A<Dictionary<string, string>>.Ignored)).Returns("myAccessToken");
+            A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.IMPLICIT);
+            oidc.OidcProvider = oidcProvider;
+            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
+            oidc.ServerListener = serverListener;
+
+            yield return ReceiveRedirect(oidc, serverListener);
+
+            Assert.AreEqual("myAccessToken", oidc.Tokens.AccessToken);
+            Assert.IsNull(oidc.Tokens.IdToken);
+            Assert.IsNull(oidc.Tokens.RefreshToken);
+            Assert.IsNull(oidc.Tokens.ExpiresAt);
+        }
+
+        private IOidcProvider CreateCodeFlowProvider(AbstractAuthorizationFlowAnswer answer)
+        {
+            IOidcProvider oidcProvider = A.Fake<IOidcProvider>();
+            A.CallTo(() => oidcProvider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).Returns("myCode");
+            A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
+            A.CallTo(() => oidcProvider.GetAuthorizationAnswerAsync(A<string>.Ignored, A<string>.Ignored))
+                .Returns(Task.FromResult(answer));
+            return oidcProvider;
+        }
+
+        private IEnumerator ReceiveRedirect(OpenIDConnectService oidc, IRedirectServerListener serverListener)
+        {
+            Task task = oidc.OpenLoginPageAsync();
+            yield return AsyncTest.WaitForTask(task);
+
+            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
+            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
+
+            oidc.Update();
+        }
+
         [Test]
         public void Logout_AccessTokenSet_AccessTokenCleared()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            typeof(OpenIDConnectService).GetProperty("AccessToken").SetValue(oidc, "abcd");
+            oidc.LoginWithAccessToken("abcd");
 
             oidc.Logout();
-            Assert.IsEmpty(oidc.AccessToken);
+            Assert.IsNull(oidc.AccessToken);
+        }
+
+        [Test]
+        public void Logout_TokensSet_TokensCleared()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.LoginWithAccessToken("abcd");
+
+            oidc.Logout();
+
+            Assert.IsNull(oidc.Tokens);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        [Test]
+        public void LoginWithAccessToken_TokenGiven_TokensOnlyContainAccessToken()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+
+            oidc.LoginWithAccessToken("abcd");
+
+            Assert.IsNotNull(oidc.Tokens);
+            Assert.AreEqual("abcd", oidc.Tokens.AccessToken);
+            Assert.IsNull(oidc.Tokens.IdToken);
+            Assert.IsNull(oidc.Tokens.RefreshToken);
+            Assert.IsNull(oidc.Tokens.ExpiresAt);
+        }
+
+        [Test]
+        public void LoginWithAccessToken_TokenGiven_EventRaisedWithTokens()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            LoginCompletedEventArgs receivedArgs = null;
+            oidc.LoginCompleted += (sender, args) => receivedArgs = args;
+
+            oidc.LoginWithAccessToken("abcd");
+
+            Assert.IsNotNull(receivedArgs);
+            Assert.AreSame(oidc.Tokens, receivedArgs.Tokens);
         }
 
         [Test]

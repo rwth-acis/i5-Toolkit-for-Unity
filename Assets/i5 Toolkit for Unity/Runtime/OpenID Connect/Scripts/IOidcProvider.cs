@@ -56,12 +56,24 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri);
 
         /// <summary>
-        /// Gets the complete authorization answer from the selected provider
+        /// Gets the complete answer of the token endpoint (including e.g. ID token, refresh token and expiry time)
+        /// based on a previously retrieved authorization code
         /// </summary>
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
-        /// <returns>Returns the complete authorization answer</returns>
-        Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri);
+        /// <returns>Returns the authorization answer if it could be retrieved; otherwise null</returns>
+        /// <remarks>This is the default implementation for providers that only implement
+        /// <see cref="GetAccessTokenFromCodeAsync(string, string)"/>:
+        /// it returns an answer that only contains the access token, or null if no token was retrieved.</remarks>
+        async Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri)
+        {
+            string accessToken = await GetAccessTokenFromCodeAsync(code, redirectUri);
+            if (string.IsNullOrEmpty(accessToken))
+            {
+                return null;
+            }
+            return new AbstractAuthorizationFlowAnswer() { access_token = accessToken };
+        }
 
         /// <summary>
         /// Gets the access token from a list of parameters in a Web answer

@@ -26,10 +26,17 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		public string[] Scopes { get; set; } = new string[] { "openid", "profile", "email" };
 
 		/// <summary>
+		/// The tokens that were issued for the logged in user (access token, ID token, refresh token, expiry time and scopes)
+		/// Is null if no user is logged in
+		/// </summary>
+		public OidcTokens Tokens { get; private set; }
+
+		/// <summary>
 		/// The access token of the logged in user
 		/// Use this token to access data about the user or to access protected Web resources
+		/// Is null if no user is logged in
 		/// </summary>
-		public string AccessToken { get; private set; }
+		public string AccessToken => Tokens?.AccessToken;
 
 		/// <summary>
 		/// Is true if the user of the application is currently logged in
@@ -63,7 +70,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// <summary>
 		/// Event which is raised once the login was successfully completed
 		/// </summary>
-		public event EventHandler LoginCompleted;
+		public event EventHandler<LoginCompletedEventArgs> LoginCompleted;
 		/// <summary>
 		/// Event which is reaised once the logout was completed
 		/// </summary>
@@ -207,7 +214,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// </summary>
 		public void Logout()
 		{
-			AccessToken = "";
+			Tokens = null;
 			LogoutCompleted?.Invoke(this, EventArgs.Empty);
 		}
 
@@ -272,16 +279,19 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 			{
 				string authorizationCode = OidcProvider.GetAuthorizationCode(eventArgs.RedirectParameters);
 				AbstractAuthorizationFlowAnswer answer = await OidcProvider.GetAuthorizationAnswerAsync(authorizationCode, eventArgs.RedirectUri);
-				AccessToken = answer?.access_token;
+				Tokens = string.IsNullOrEmpty(answer?.access_token)
+					? null
+					: OidcTokens.FromAuthorizationAnswer(answer, DateTime.UtcNow);
 			}
 			else
 			{
-				AccessToken = OidcProvider.GetAccessToken(eventArgs.RedirectParameters);
+				string token = OidcProvider.GetAccessToken(eventArgs.RedirectParameters);
+				Tokens = string.IsNullOrEmpty(token) ? null : new OidcTokens(token);
 			}
 			eventArgs = null;
-			if (!string.IsNullOrEmpty(AccessToken))
+			if (Tokens != null)
 			{
-				LoginCompleted?.Invoke(this, EventArgs.Empty);
+				LoginCompleted?.Invoke(this, new LoginCompletedEventArgs(Tokens));
 			}
 			else
 			{
@@ -297,10 +307,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// <returns></returns>
 		public void LoginWithAccessToken(string accessToken)
 		{
-			AccessToken = accessToken;
-			if (!string.IsNullOrEmpty(AccessToken))
+			Tokens = string.IsNullOrEmpty(accessToken) ? null : new OidcTokens(accessToken);
+			if (Tokens != null)
 			{
-				LoginCompleted?.Invoke(this, EventArgs.Empty);
+				LoginCompleted?.Invoke(this, new LoginCompletedEventArgs(Tokens));
 			}
 			else
 			{

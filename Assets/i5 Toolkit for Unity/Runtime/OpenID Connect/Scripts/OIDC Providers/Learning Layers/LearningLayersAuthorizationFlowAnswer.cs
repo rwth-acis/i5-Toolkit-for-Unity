@@ -9,9 +9,5 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
     [Serializable]
     public class LearningLayersAuthorizationFlowAnswer: AbstractAuthorizationFlowAnswer
     {
-        public int expires_in;
-        public string id_token;
-        public string error;
-        public string error_description;
     }
 }

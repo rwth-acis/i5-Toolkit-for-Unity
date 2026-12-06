@@ -117,7 +117,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             ghoidc.ClientData = new ClientData("myClientId", "myClientSecret");
             IJsonSerializer serializer = A.Fake<IJsonSerializer>();
             A.CallTo(() => serializer.FromJson<GitHubAuthorizationFlowAnswer>(A<string>.Ignored))
-                .Returns(new GitHubAuthorizationFlowAnswer());
+                .Returns(new GitHubAuthorizationFlowAnswer() { access_token = "myAccessToken" });
             ghoidc.JsonSerializer = serializer;
 
             Task<string> task = ghoidc.GetAccessTokenFromCodeAsync("myCode", "http://127.0.0.1:1234/");
@@ -131,6 +131,33 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             StringAssert.Contains("code=myCode", body);
             Assert.AreEqual("application/x-www-form-urlencoded", requestHeaders["Content-Type"]);
             Assert.AreEqual("application/json", requestHeaders["Accept"]);
+        }
+
+        [UnityTest]
+        public IEnumerator GetAuthorizationAnswerAsync_ErrorWithHttp200_ReturnsNull()
+        {
+            GitHubOidcProvider ghoidc = new GitHubOidcProvider();
+            IRestConnector restConnector = A.Fake<IRestConnector>();
+            A.CallTo(() => restConnector.PostAsync(A<string>.Ignored, A<byte[]>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Returns(Task.FromResult(new WebResponse<string>("json string", null, 200)));
+            ghoidc.RestConnector = restConnector;
+            ghoidc.ClientData = new ClientData("myClientId", "myClientSecret");
+            IJsonSerializer serializer = A.Fake<IJsonSerializer>();
+            A.CallTo(() => serializer.FromJson<GitHubAuthorizationFlowAnswer>(A<string>.Ignored))
+                .Returns(new GitHubAuthorizationFlowAnswer()
+                {
+                    error = "bad_verification_code",
+                    error_description = "The code passed is incorrect or expired."
+                });
+            ghoidc.JsonSerializer = serializer;
+
+            LogAssert.Expect(LogType.Error, new Regex(@"bad_verification_code"));
+
+            Task<AbstractAuthorizationFlowAnswer> task = ghoidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:1234/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsNull(task.Result);
         }
 
         [UnityTest]

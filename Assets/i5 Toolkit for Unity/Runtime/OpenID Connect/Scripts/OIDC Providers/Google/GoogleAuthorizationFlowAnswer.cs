@@ -9,7 +9,5 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
     [Serializable]
     public class GoogleAuthorizationFlowAnswer : AbstractAuthorizationFlowAnswer
     {
-        public string id_token;
-        public string expires_in;
     }
 }

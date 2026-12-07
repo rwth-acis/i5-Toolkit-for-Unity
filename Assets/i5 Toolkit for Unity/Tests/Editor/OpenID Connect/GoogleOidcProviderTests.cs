@@ -75,6 +75,27 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.AreEqual("myIdToken", task.Result.id_token);
         }
 
+        [UnityTest]
+        public IEnumerator GetUserInfoAsync_WebResponseSuccessful_ReturnsGoogleUserInfo()
+        {
+            GoogleOidcProvider googleOidc = CreateProvider();
+            googleOidc.JsonSerializer = new JsonUtilityAdapter();
+            string json = "{\"sub\":\"1234567890\",\"name\":\"Test User\",\"given_name\":\"Test\",\"family_name\":\"User\",\"email\":\"t@x.org\",\"email_verified\":true}";
+            A.CallTo(() => googleOidc.RestConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Returns(new WebResponse<string>(json, null, 200));
+
+            Task<IUserInfo> task = googleOidc.GetUserInfoAsync("token");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsInstanceOf<GoogleUserInfo>(task.Result);
+            Assert.AreEqual("Test User", task.Result.Username);
+            Assert.AreEqual("Test User", task.Result.FullName);
+            Assert.AreEqual("t@x.org", task.Result.Email);
+            Assert.AreEqual("1234567890", task.Result.Subject);
+            Assert.IsTrue(((GoogleUserInfo)task.Result).EmailVerified);
+        }
+
         private GoogleOidcProvider CreateProvider()
         {
             GoogleOidcProvider googleOidc = new GoogleOidcProvider();

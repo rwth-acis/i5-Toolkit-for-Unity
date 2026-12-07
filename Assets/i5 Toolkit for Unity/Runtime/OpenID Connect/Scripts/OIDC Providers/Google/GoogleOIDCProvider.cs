@@ -63,6 +63,16 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         }
 
         /// <summary>
+        /// Parses the answer of the user info endpoint as a Google user info
+        /// </summary>
+        /// <param name="json">The JSON content of the answer</param>
+        /// <returns>Returns the parsed user info or null if the content could not be parsed</returns>
+        protected override IUserInfo ParseUserInfo(string json)
+        {
+            return JsonSerializer.FromJson<GoogleUserInfo>(json);
+        }
+
+        /// <summary>
         /// Extracts the authorization code from parameters of a Web answer
         /// </summary>
         /// <param name="redirectParameters">Parameters of a Web answer as a dictionary</param>

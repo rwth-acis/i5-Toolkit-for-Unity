@@ -231,6 +231,27 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
+        public IEnumerator GetUserInfoAsync_RealJson_UsernameIsLogin()
+        {
+            GitHubOidcProvider ghoidc = new GitHubOidcProvider();
+            IRestConnector restConnector = A.Fake<IRestConnector>();
+            string json = "{\"login\":\"octocat\",\"id\":583231,\"name\":\"The Octocat\",\"email\":null}";
+            A.CallTo(() => restConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Returns(new WebResponse<string>(json, null, 200));
+            ghoidc.RestConnector = restConnector;
+            ghoidc.JsonSerializer = new JsonUtilityAdapter();
+
+            Task<IUserInfo> task = ghoidc.GetUserInfoAsync("token");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual("octocat", task.Result.Username);
+            Assert.AreEqual("The Octocat", task.Result.FullName);
+            Assert.IsEmpty(task.Result.Email);
+            Assert.AreEqual("583231", task.Result.Subject);
+        }
+
+        [UnityTest]
         public IEnumerator GetUserInfoAsync_WebResponseFailed_ReturnsNull()
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();

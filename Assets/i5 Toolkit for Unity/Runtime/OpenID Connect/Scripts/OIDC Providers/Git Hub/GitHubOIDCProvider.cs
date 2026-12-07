@@ -46,29 +46,27 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         }
 
         /// <summary>
-        /// Gets information about the logged in user from the GitHub provider
+        /// Creates the HTTP headers for a request to the user info endpoint
+        /// GitHub expects the access token with the "token" scheme
         /// </summary>
         /// <param name="accessToken">The access token to authenticate the user</param>
-        /// <returns>Returns information about the logged in user if the request was successful, otherwise null</returns>
-        public override async Task<IUserInfo> GetUserInfoAsync(string accessToken)
+        /// <returns>Returns the headers as a dictionary</returns>
+        protected override Dictionary<string, string> CreateUserInfoRequestHeaders(string accessToken)
         {
-            Dictionary<string, string> headers = new Dictionary<string, string>();
-            headers.Add("Authorization", $"token {accessToken}");
-            WebResponse<string> webResponse = await RestConnector.GetAsync(userInfoEndpoint, headers);
-            if (webResponse.Successful)
+            return new Dictionary<string, string>()
             {
-                GitHubUserInfo userInfo = JsonSerializer.FromJson<GitHubUserInfo>(webResponse.Content);
-                if (userInfo == null)
-                {
-                    i5Debug.LogError("Could not parse user info", this);
-                }
-                return userInfo;
-            }
-            else
-            {
-                i5Debug.LogError("Error fetching the user info: " + webResponse.ErrorMessage, this);
-                return default;
-            }
+                { "Authorization", $"token {accessToken}" }
+            };
+        }
+
+        /// <summary>
+        /// Parses the answer of the user info endpoint as GitHub user info
+        /// </summary>
+        /// <param name="json">The JSON content of the answer</param>
+        /// <returns>Returns the parsed user info or null if the content could not be parsed</returns>
+        protected override IUserInfo ParseUserInfo(string json)
+        {
+            return JsonSerializer.FromJson<GitHubUserInfo>(json);
         }
 
         /// <summary>

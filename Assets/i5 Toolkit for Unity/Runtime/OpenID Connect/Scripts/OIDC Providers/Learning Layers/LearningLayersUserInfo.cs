@@ -12,26 +12,28 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
     /// </summary>
     public class LearningLayersUserInfo : AbstractUserInfo
     {
-        [SerializeField] private string sub;
         [SerializeField] private string preferred_username;
         [SerializeField] private string given_name;
         [SerializeField] private string family_name;
         [SerializeField] private string updated_time;
         [SerializeField] private bool email_verified;
 
-
         /// <summary>
-        /// The username of the user
+        /// The username of the user; falls back to the display name
         /// This is a mapping based on the available user data of the OIDC provider
         /// </summary>
-        public override string Username { get => preferred_username; }
-
+        public override string Username { get => FirstNonEmpty(preferred_username, name); }
 
         /// <summary>
-        /// A clear name of the user
+        /// The given and family name of the user; falls back to the display name
         /// This is a mapping based on the available user data of the OIDC provider
         /// </summary>
-        public override string FullName { get => given_name + " " + family_name; }
+        public override string FullName { get => FirstNonEmpty(CombineNames(given_name, family_name), name); }
+
+        /// <summary>
+        /// True if the email address of the user has been verified
+        /// </summary>
+        public bool EmailVerified { get => email_verified; }
 
         /// <summary>
         /// Creates a new instance of the learning layers user info with the given parameters

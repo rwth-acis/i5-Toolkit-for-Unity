@@ -7,6 +7,8 @@ This document keeps track of the changes between versions of the toolkit.
 ### Added
 - Added `OidcTokens` and `OpenIDConnectService.Tokens` (also on `IOpenIDConnectService`) which give access to the access token, ID token, refresh token, granted scopes and expiry time of a login (based on PR #27 by @kantagara)
 - Added `IOidcProvider.GetAuthorizationAnswerAsync` which returns the complete answer of the token endpoint; it has a default implementation so that existing custom providers keep working
+- Added `IUserInfo.Subject`, a stable and unique user ID (`sub`; `id` for GitHub). It is a default interface member that returns `null`, so custom `IUserInfo` implementations keep working. Implemented for `AbstractUserInfo`, `GitHubUserInfo`, `GoogleUserInfo` and `LearningLayersUserInfo`
+- Added `GoogleUserInfo.Picture`, `GoogleUserInfo.EmailVerified` and `LearningLayersUserInfo.EmailVerified`
 
 ### Changed
 - `LoginCompleted` of the OpenID Connect service is now an `EventHandler<LoginCompletedEventArgs>` that provides the received tokens. Existing `(object, EventArgs)` handlers keep working; custom implementations of `IOpenIDConnectService` have to be updated
@@ -18,8 +20,10 @@ This document keeps track of the changes between versions of the toolkit.
 - Raised the minimum Unity version to Unity 6 (6000.0)
 - The GitHub OpenID Connect provider now sends the client credentials and the authorization code in the body of the token request instead of the URL query
 - The GitHub OpenID Connect provider no longer sends the access token as a URL query parameter when fetching user information; it is only sent in the Authorization header
+- `AbstractOidcProvider` has the new hooks `CreateUserInfoRequestHeaders` and `ParseUserInfo`; the user info request is implemented only once. `GitHubOidcProvider` no longer overrides `GetUserInfoAsync` (subclasses that call or override it still work)
 
 ### Fixed
+- GitHub `GitHubUserInfo.Username` now returns the login name (it was empty or the profile name) and `FullName` falls back to the login. Google and Learning Layers user info is now parsed into `GoogleUserInfo` and `LearningLayersUserInfo` (Learning Layers `Username` is now `preferred_username` instead of the display name, `FullName` is built from given and family name). `FullName` no longer contains stray spaces. Apps that stored `Username` of GitHub or Learning Layers users should switch to `Subject`
 - Token responses that contain an `error` (e.g. from GitHub, which answers with HTTP 200) or no access token are now treated as a failed login instead of an empty access token
 - Fixed the Google OpenID Connect provider appending `code?` to the redirect URI which caused Google to reject the login, e.g., with custom URI schemes on Android (based on PR #27 by @kantagara).
   If you registered a redirect URI ending in `code?` in the Google Cloud Console, register the redirect URI without this suffix instead, e.g., `http://127.0.0.1:52229/`

@@ -115,7 +115,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => lloidc.RestConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
                 .Returns(new WebResponse<string>("answer", null, 200));
             LearningLayersUserInfo userInfo = new LearningLayersUserInfo("tester", "tester@test.com", "Tester");
-            A.CallTo(() => lloidc.JsonSerializer.FromJson<AbstractUserInfo>(A<string>.Ignored))
+            A.CallTo(() => lloidc.JsonSerializer.FromJson<LearningLayersUserInfo>(A<string>.Ignored))
                 .Returns(userInfo);
 
             Task<IUserInfo> task = lloidc.GetUserInfoAsync("");
@@ -152,7 +152,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => lloidc.RestConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
                 .Returns(new WebResponse<string>("answer", null, 200));
             LearningLayersUserInfo userInfo = new LearningLayersUserInfo("tester", "tester@test.com", "Tester");
-            A.CallTo(() => lloidc.JsonSerializer.FromJson<AbstractUserInfo>(A<string>.Ignored))
+            A.CallTo(() => lloidc.JsonSerializer.FromJson<LearningLayersUserInfo>(A<string>.Ignored))
                 .Returns(null);
 
             LogAssert.Expect(LogType.Error, new Regex(@"\w*Could not parse user info\w*"));
@@ -285,6 +285,40 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             bool res = lloidc.ParametersContainError(redirectParameters, out string message);
 
             Assert.AreEqual(errorMsg, message);
+        }
+
+        [UnityTest]
+        public IEnumerator GetUserInfoAsync_WebResponseSuccessful_SendsBearerHeader()
+        {
+            LearningLayersOidcProvider lloidc = CreateProvider();
+            Dictionary<string, string> requestHeaders = null;
+            A.CallTo(() => lloidc.RestConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Invokes((string uri, Dictionary<string, string> headers) => requestHeaders = headers)
+                .Returns(new WebResponse<string>("answer", null, 200));
+
+            Task<IUserInfo> task = lloidc.GetUserInfoAsync("myAccessToken");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual("Bearer myAccessToken", requestHeaders["Authorization"]);
+        }
+
+        [UnityTest]
+        public IEnumerator GetUserInfoAsync_RealJson_ReturnsLearningLayersUserInfo()
+        {
+            LearningLayersOidcProvider lloidc = CreateProvider();
+            lloidc.JsonSerializer = new JsonUtilityAdapter();
+            string json = "{\"sub\":\"abc-123\",\"preferred_username\":\"tester\",\"name\":\"Test User\",\"given_name\":\"Test\",\"family_name\":\"User\",\"email\":\"t@x.org\",\"email_verified\":true}";
+            A.CallTo(() => lloidc.RestConnector.GetAsync(A<string>.Ignored, A<Dictionary<string, string>>.Ignored))
+                .Returns(new WebResponse<string>(json, null, 200));
+
+            Task<IUserInfo> task = lloidc.GetUserInfoAsync("token");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsInstanceOf<LearningLayersUserInfo>(task.Result);
+            Assert.AreEqual("tester", task.Result.Username);
+            Assert.AreEqual("abc-123", task.Result.Subject);
         }
 
         private LearningLayersOidcProvider CreateProvider()

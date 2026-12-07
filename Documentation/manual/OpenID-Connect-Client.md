@@ -199,6 +199,22 @@ If you call it in your own code, call <xref:i5.Toolkit.Core.OpenIDConnectClient.
 If you derive from <xref:i5.Toolkit.Core.OpenIDConnectClient.AbstractOidcProvider>, you can instead customize the token request by overriding `ParseTokenResponse` and `CreateTokenRequestHeaders`.
 
 
+#### Accessing User Information
+
+<xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.GetUserDataAsync> returns an <xref:i5.Toolkit.Core.OpenIDConnectClient.IUserInfo>.
+Its fields have the same meaning for all providers:
+
+| Property | Meaning | GitHub | Google | Learning Layers |
+|----------|---------|--------|--------|-----------------|
+| `Username` | Readable handle that may be displayed; not guaranteed to be unique | `login` | `name` (Google has no handle) | `preferred_username`, fallback `name` |
+| `FullName` | Real or display name | `name`, fallback `login` | given and family name, fallback `name` | given and family name, fallback `name` |
+| `Email` | E-mail address (only available with the `email` scope) | `email` | `email` | `email` |
+| `Subject` | Stable, unique and opaque ID of the user at the provider | `id` | `sub` | `sub` |
+
+Store and link users by `Subject`, and display `Username` or `FullName` in the UI.
+Cast the result to <xref:i5.Toolkit.Core.OpenIDConnectClient.GoogleUserInfo> or <xref:i5.Toolkit.Core.OpenIDConnectClient.LearningLayersUserInfo> to access provider-specific fields like the profile picture.
+If you derive from <xref:i5.Toolkit.Core.OpenIDConnectClient.AbstractOidcProvider>, you can customize the user info request by overriding `CreateUserInfoRequestHeaders` and `ParseUserInfo`.
+
 ### Bringing the Application Back into Focus
 
 After the login, the Web browser redirects to a URI to which the app listens and which is defined in the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.RedirectURI>.

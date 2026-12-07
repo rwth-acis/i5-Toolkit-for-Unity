@@ -10,12 +10,13 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
     public interface IUserInfo
     {
         /// <summary>
-        /// The user name of the logged in user
+        /// A human-readable handle of the logged in user that may be displayed in the UI.
+        /// It is not guaranteed to be unique; use <see cref="Subject"/> to identify users
         /// </summary>
         string Username { get; }
 
         /// <summary>
-        /// The full name of the logged in user
+        /// The real or display name of the logged in user
         /// </summary>
         string FullName { get; }
 
@@ -23,5 +24,12 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// The email address of the logged in user
         /// </summary>
         string Email { get; }
+
+        /// <summary>
+        /// Stable, unique and opaque identifier of the user at the provider.
+        /// Use it to store or link users.
+        /// Null if the implementation does not provide it
+        /// </summary>
+        string Subject => null;
     }
 }

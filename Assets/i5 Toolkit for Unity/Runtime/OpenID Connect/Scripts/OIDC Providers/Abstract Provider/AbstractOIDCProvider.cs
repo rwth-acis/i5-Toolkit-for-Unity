@@ -260,6 +260,29 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         }
 
         /// <summary>
+        /// Creates the HTTP headers for a request to the user info endpoint
+        /// </summary>
+        /// <param name="accessToken">The access token to authenticate the user</param>
+        /// <returns>Returns the headers as a dictionary</returns>
+        protected virtual Dictionary<string, string> CreateUserInfoRequestHeaders(string accessToken)
+        {
+            return new Dictionary<string, string>()
+            {
+                { "Authorization", $"Bearer {accessToken}" }
+            };
+        }
+
+        /// <summary>
+        /// Parses the content of an answer of the user info endpoint
+        /// </summary>
+        /// <param name="json">The JSON content of the answer</param>
+        /// <returns>Returns the parsed user info or null if the content could not be parsed</returns>
+        protected virtual IUserInfo ParseUserInfo(string json)
+        {
+            return JsonSerializer.FromJson<AbstractUserInfo>(json);
+        }
+
+        /// <summary>
         /// Gets the access token from a list of parameters in a Web answer
         /// </summary>
         /// <param name="redirectParameters">The parameters of the Web answer as a dictionary</param>
@@ -285,14 +308,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <returns>Returns information about the logged in user if the request was successful, otherwise null</returns>
         public virtual async Task<IUserInfo> GetUserInfoAsync(string accessToken)
         {
-            Dictionary<string, string> headers = new Dictionary<string, string>()
-            {
-                {"Authorization", $"Bearer {accessToken}" }
-            };
-            WebResponse<string> webResponse = await RestConnector.GetAsync(userInfoEndpoint, headers);
+            WebResponse<string> webResponse = await RestConnector.GetAsync(userInfoEndpoint, CreateUserInfoRequestHeaders(accessToken));
             if (webResponse.Successful)
             {
-                AbstractUserInfo userInfo = JsonSerializer.FromJson<AbstractUserInfo>(webResponse.Content);
+                IUserInfo userInfo = ParseUserInfo(webResponse.Content);
                 if (userInfo == null)
                 {
                     i5Debug.LogError("Could not parse user info", this);

@@ -7,7 +7,6 @@ This document keeps track of the changes between versions of the toolkit.
 ### Added
 - Added `OidcTokens` and `OpenIDConnectService.Tokens` (also on `IOpenIDConnectService`) which give access to the access token, ID token, refresh token, granted scopes and expiry time of a login (based on PR #27 by @kantagara)
 - Added `IOidcProvider.GetAuthorizationAnswerAsync` which returns the complete answer of the token endpoint; it has a default implementation so that existing custom providers keep working
-
 - Added `IUserInfo.Subject`, a stable and unique user ID (`sub`; `id` for GitHub). It is a default interface member that returns `null`, so custom `IUserInfo` implementations keep working. Implemented for `AbstractUserInfo`, `GitHubUserInfo`, `GoogleUserInfo` and `LearningLayersUserInfo`
 - Added `GoogleUserInfo.Picture`, `GoogleUserInfo.EmailVerified` and `LearningLayersUserInfo.EmailVerified`
 

@@ -318,7 +318,10 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             Assert.IsInstanceOf<LearningLayersUserInfo>(task.Result);
             Assert.AreEqual("tester", task.Result.Username);
+            Assert.AreEqual("Test User", task.Result.FullName);
+            Assert.AreEqual("t@x.org", task.Result.Email);
             Assert.AreEqual("abc-123", task.Result.Subject);
+            Assert.IsTrue(((LearningLayersUserInfo)task.Result).EmailVerified);
         }
 
         private LearningLayersOidcProvider CreateProvider()

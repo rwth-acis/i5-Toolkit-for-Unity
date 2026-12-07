@@ -246,6 +246,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             yield return AsyncTest.WaitForTask(task);
 
             Assert.AreEqual("octocat", task.Result.Username);
+            Assert.AreEqual("The Octocat", task.Result.FullName);
+            Assert.IsEmpty(task.Result.Email);
             Assert.AreEqual("583231", task.Result.Subject);
         }
 

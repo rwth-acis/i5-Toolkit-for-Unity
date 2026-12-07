@@ -46,7 +46,9 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             GitHubUserInfo info = Parse<GitHubUserInfo>(GitHubNoNameJson);
 
+            Assert.AreEqual("octocat", info.Username);
             Assert.AreEqual("octocat", info.FullName);
+            Assert.AreEqual("583231", info.Subject);
         }
 
         [Test]
@@ -65,13 +67,21 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         [Test]
         public void Google_NoFamilyName_FullNameHasNoTrailingSpace()
         {
-            Assert.AreEqual("Jane", Parse<GoogleUserInfo>(GoogleNoFamilyJson).FullName);
+            GoogleUserInfo info = Parse<GoogleUserInfo>(GoogleNoFamilyJson);
+
+            Assert.AreEqual("Jane D", info.Username);
+            Assert.AreEqual("Jane", info.FullName);
+            Assert.AreEqual("110169", info.Subject);
         }
 
         [Test]
         public void Google_NoGivenAndFamilyName_FullNameFallsBackToName()
         {
-            Assert.AreEqual("Jane D", Parse<GoogleUserInfo>(GoogleNoPartsJson).FullName);
+            GoogleUserInfo info = Parse<GoogleUserInfo>(GoogleNoPartsJson);
+
+            Assert.AreEqual("Jane D", info.Username);
+            Assert.AreEqual("Jane D", info.FullName);
+            Assert.AreEqual("110169", info.Subject);
         }
 
         [Test]
@@ -82,13 +92,18 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.AreEqual("jdoe", info.Username);
             Assert.AreEqual("Jane Doe", info.FullName);
             Assert.AreEqual("kc-1", info.Subject);
+            Assert.AreEqual("jane@x.org", info.Email);
             Assert.IsTrue(info.EmailVerified);
         }
 
         [Test]
         public void LearningLayers_NoPreferredUsername_UsernameFallsBackToName()
         {
-            Assert.AreEqual("Jane Doe", Parse<LearningLayersUserInfo>(KeycloakNoUsernameJson).Username);
+            LearningLayersUserInfo info = Parse<LearningLayersUserInfo>(KeycloakNoUsernameJson);
+
+            Assert.AreEqual("Jane Doe", info.Username);
+            Assert.AreEqual("Jane Doe", info.FullName);
+            Assert.AreEqual("kc-1", info.Subject);
         }
 
         [Test]
@@ -99,6 +114,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.AreEqual("Jane Doe", info.Username);
             Assert.AreEqual("Jane Doe", info.FullName);
             Assert.AreEqual("s-1", info.Subject);
+            Assert.AreEqual("jane@x.org", info.Email);
         }
 
         [Test]

@@ -89,8 +89,11 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             yield return AsyncTest.WaitForTask(task);
 
             Assert.IsInstanceOf<GoogleUserInfo>(task.Result);
-            Assert.AreEqual("1234567890", task.Result.Subject);
+            Assert.AreEqual("Test User", task.Result.Username);
             Assert.AreEqual("Test User", task.Result.FullName);
+            Assert.AreEqual("t@x.org", task.Result.Email);
+            Assert.AreEqual("1234567890", task.Result.Subject);
+            Assert.IsTrue(((GoogleUserInfo)task.Result).EmailVerified);
         }
 
         private GoogleOidcProvider CreateProvider()

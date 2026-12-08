@@ -683,6 +683,26 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
+        public IEnumerator OnRedirect_SubscribedThroughInterface_LoginCompletedRaised()
+        {
+            OpenIDConnectService service = new OpenIDConnectService();
+            service.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
+            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
+            service.ServerListener = serverListener;
+            // both events must be available on the interface
+            IOpenIDConnectService oidc = service;
+            int completedCalls = 0;
+            int failedCalls = 0;
+            oidc.LoginCompleted += delegate { completedCalls++; };
+            oidc.LoginFailed += delegate { failedCalls++; };
+
+            yield return ReceiveRedirect(service, serverListener);
+
+            Assert.AreEqual(1, completedCalls);
+            Assert.AreEqual(0, failedCalls);
+        }
+
+        [UnityTest]
         public IEnumerator OnRedirect_FailedThenSuccessful_SecondAttemptLogsIn()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();

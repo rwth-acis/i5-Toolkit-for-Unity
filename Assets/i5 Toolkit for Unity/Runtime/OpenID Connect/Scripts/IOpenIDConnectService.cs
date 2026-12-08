@@ -53,6 +53,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// <summary>
 		/// Event which is raised once the login was successfully completed
 		/// </summary>
+		event EventHandler<LoginCompletedEventArgs> LoginCompleted;
 
 		/// <summary>
 		/// Event which is raised if a login attempt failed, e.g. because the user cancelled the login or the token request failed.

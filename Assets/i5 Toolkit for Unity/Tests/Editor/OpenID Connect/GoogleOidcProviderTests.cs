@@ -31,7 +31,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_RedirectUriGiven_SendsRedirectUriUnchanged()
+        public IEnumerator RequestTokensAsync_RedirectUriGiven_SendsRedirectUriUnchanged()
         {
             GoogleOidcProvider googleOidc = CreateProvider();
             googleOidc.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -44,18 +44,19 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => googleOidc.JsonSerializer.FromJson<GoogleAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(answer);
 
-            Task<AbstractAuthorizationFlowAnswer> task = googleOidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:52229/");
+            Task<TokenRequestResult> task = googleOidc.RequestTokensAsync("myCode", "http://127.0.0.1:52229/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.AreEqual("myAccessToken", task.Result.access_token);
+            Assert.IsTrue(task.Result.Success);
+            Assert.AreEqual("myAccessToken", task.Result.Answer.access_token);
             string body = UnityWebRequest.UnEscapeURL(Encoding.UTF8.GetString(requestBody));
             StringAssert.Contains("redirect_uri=http://127.0.0.1:52229/&", body);
             StringAssert.DoesNotContain("code?", body);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_Success_ReturnsGoogleAnswerWithIdToken()
+        public IEnumerator RequestTokensAsync_Success_ReturnsGoogleAnswerWithIdToken()
         {
             GoogleOidcProvider googleOidc = CreateProvider();
             googleOidc.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -67,12 +68,13 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => googleOidc.JsonSerializer.FromJson<GoogleAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(answer);
 
-            Task<AbstractAuthorizationFlowAnswer> task = googleOidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:52229/");
+            Task<TokenRequestResult> task = googleOidc.RequestTokensAsync("myCode", "http://127.0.0.1:52229/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsInstanceOf<GoogleAuthorizationFlowAnswer>(task.Result);
-            Assert.AreEqual("myIdToken", task.Result.id_token);
+            Assert.IsTrue(task.Result.Success);
+            Assert.IsInstanceOf<GoogleAuthorizationFlowAnswer>(task.Result.Answer);
+            Assert.AreEqual("myIdToken", task.Result.Answer.id_token);
         }
 
         [UnityTest]

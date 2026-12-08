@@ -5,6 +5,7 @@ using i5.Toolkit.Core.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -71,6 +72,14 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// Event which is raised once the login was successfully completed
 		/// </summary>
 		public event EventHandler<LoginCompletedEventArgs> LoginCompleted;
+		/// <summary>
+		/// Event which is raised if a login attempt failed, e.g. because the user cancelled the login or the token request failed.
+		/// Every login attempt ends in either <see cref="LoginCompleted"/> or this event.
+		/// For failures that are detected when the redirect is processed, the event is raised on the main thread;
+		/// for failures in <see cref="OpenLoginPageAsync"/> it is raised in the caller's context.
+		/// The error is also logged.
+		/// </summary>
+		public event EventHandler<LoginFailedEventArgs> LoginFailed;
 		/// <summary>
 		/// Event which is reaised once the logout was completed
 		/// </summary>
@@ -145,24 +154,41 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		{
 			if (OidcProvider == null)
 			{
-				i5Debug.LogError("OIDC provider is not set. Please set the OIDC provider before accessing the OIDC workflow.", this);
+				RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.ConfigurationError,
+					"OIDC provider is not set. Please set the OIDC provider before accessing the OIDC workflow."));
 				return;
 			}
 
-			await OidcProvider.InitializeEndpointsAsync();
+			try
+			{
+				EndpointsData endpoints = await OidcProvider.InitializeEndpointsAsync();
+				if (endpoints == null || string.IsNullOrEmpty(endpoints.authorization_endpoint))
+				{
+					RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.EndpointsUnavailable,
+						"The endpoints of the OpenID Connect provider could not be fetched. Check the provider's server name and the network connection."));
+					return;
+				}
+			}
+			catch (Exception e)
+			{
+				RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.EndpointsUnavailable,
+					"The endpoints of the OpenID Connect provider could not be fetched: " + e.Message, exception: e));
+				return;
+			}
 
 			// for all non-native apps: create a listener server
 #if UNITY_EDITOR || UNITY_STANDALONE
 
 			if (ServerListener == null)
 			{
-				i5Debug.LogError("Redirect server listener is not set. Please set it before accessing the OIDC workflow.", this);
+				RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.ConfigurationError,
+					"Redirect server listener is not set. Please set it before accessing the OIDC workflow."));
 				return;
 			}
 
 			if (ServerListener.ServerActive)
 			{
-				OidcProvider.OpenLoginPage(Scopes, ServerListener.ListeningUri);
+				TryOpenLoginPage(ServerListener.ListeningUri, false);
 			}
 			else
 			{
@@ -180,19 +206,55 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 				string urlEnd = "</head><body>Please return to the app</body></html>";
 				ServerListener.ResponseString = urlStart + customAdditionalRedirect + urlEnd;
 				ServerListener.RedirectReceived += ServerListener_RedirectReceived;
-				ServerListener.StartServer();
+				try
+				{
+					ServerListener.StartServer();
+				}
+				catch (Exception e)
+				{
+					ServerListener.RedirectReceived -= ServerListener_RedirectReceived;
+					RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.RedirectServerFailed,
+						"The server that listens for the redirect could not be started: " + e.Message, exception: e));
+					return;
+				}
 
-				OidcProvider.OpenLoginPage(Scopes, ServerListener.ListeningUri);
+				TryOpenLoginPage(ServerListener.ListeningUri, true);
 			}
 
 			// for native apps use deep linking
 #elif UNITY_IOS || UNITY_ANDROID || UNITY_WSA || UNITY_VISIONOS
-            OidcProvider.OpenLoginPage(Scopes, RedirectURI);
+			TryOpenLoginPage(RedirectURI, false);
 
-            // unsupported platforms get an error message
+			// unsupported platforms get an error message
 #else
-            throw new PlatformNotSupportedException("This platform is not supported.");
+			throw new PlatformNotSupportedException("This platform is not supported.");
 #endif
+		}
+
+		/// <summary>
+		/// Opens the login page of the provider; failures are reported as a failed login
+		/// </summary>
+		/// <param name="redirectUri">The URI to which the provider should redirect after the login</param>
+		/// <param name="serverStartedByThisAttempt">If true, the redirect server is stopped again if opening the page fails</param>
+		private void TryOpenLoginPage(string redirectUri, bool serverStartedByThisAttempt)
+		{
+			try
+			{
+				OidcProvider.OpenLoginPage(Scopes, redirectUri);
+			}
+			catch (Exception e)
+			{
+				if (serverStartedByThisAttempt && ServerListener != null)
+				{
+					ServerListener.RedirectReceived -= ServerListener_RedirectReceived;
+					if (ServerListener.ServerActive)
+					{
+						ServerListener.StopServerImmediately();
+					}
+				}
+				RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.UnexpectedException,
+					"An exception occurred while opening the login page: " + e.Message, exception: e));
+			}
 		}
 
 		/// <summary>
@@ -202,7 +264,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// <param name="e">The arguments of the redirect event</param>
 		public void ServerListener_RedirectReceived(object sender, RedirectReceivedEventArgs e)
 		{
-			ServerListener.RedirectReceived -= ServerListener_RedirectReceived;
+			if (ServerListener != null)
+			{
+				ServerListener.RedirectReceived -= ServerListener_RedirectReceived;
+			}
 			eventArgs = e;
 			// this method is executed by the thread that raised the event - the server's thread
 			// enable the processing of the Update method so that we process the redirect on the main thread
@@ -259,8 +324,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// </summary>
 		public async void Update()
 		{
-			// if we did not cache a redirect event argument: nothing to do
-			if (eventArgs == null)
+			// take the cached redirect and clear it in one step so that it is processed exactly once
+			// and a redirect that arrives during the processing is not overwritten
+			RedirectReceivedEventArgs args = Interlocked.Exchange(ref eventArgs, null);
+			if (args == null)
 			{
 				return;
 			}
@@ -269,34 +336,92 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 			// as long as the first operation takes to finish
 			Enabled = false;
 
-			if (OidcProvider.ParametersContainError(eventArgs.RedirectParameters, out string errorMessage))
+			await ProcessRedirectAsync(args);
+		}
+
+		/// <summary>
+		/// Processes a received redirect: either logs the user in or raises the LoginFailed event.
+		/// Does not throw.
+		/// </summary>
+		/// <param name="args">The arguments of the received redirect</param>
+		private async Task ProcessRedirectAsync(RedirectReceivedEventArgs args)
+		{
+			OidcTokens newTokens = null;
+			try
 			{
-				i5Debug.LogError("Error: " + errorMessage, this);
+				if (OidcProvider == null)
+				{
+					RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.ConfigurationError,
+						"OIDC provider is not set. Please set the OIDC provider before accessing the OIDC workflow."));
+					return;
+				}
+
+				if (OidcProvider.ParametersContainError(args.RedirectParameters, out string errorMessage))
+				{
+					string errorDescription = null;
+					if (args.RedirectParameters != null
+						&& args.RedirectParameters.TryGetValue("error_description", out string description))
+					{
+						errorDescription = description;
+					}
+					RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.ProviderError,
+						"Error: " + errorMessage + (string.IsNullOrEmpty(errorDescription) ? "" : " (" + errorDescription + ")"),
+						errorMessage, errorDescription));
+					return;
+				}
+
+				if (OidcProvider.AuthorizationFlow == AuthorizationFlow.AUTHORIZATION_CODE)
+				{
+					string authorizationCode = OidcProvider.GetAuthorizationCode(args.RedirectParameters);
+					if (string.IsNullOrEmpty(authorizationCode))
+					{
+						RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.MissingAuthorizationCode,
+							"The redirect did not contain an authorization code."));
+						return;
+					}
+
+					TokenRequestResult result = await OidcProvider.RequestTokensAsync(authorizationCode, args.RedirectUri);
+					if (result == null || !result.Success)
+					{
+						RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.TokenRequestFailed,
+							"The token request failed" + (result == null ? "." : ": " + result.Message),
+							tokenRequest: result));
+						return;
+					}
+					newTokens = OidcTokens.FromAuthorizationAnswer(result.Answer, DateTime.UtcNow);
+				}
+				else
+				{
+					string token = OidcProvider.GetAccessToken(args.RedirectParameters);
+					if (string.IsNullOrEmpty(token))
+					{
+						RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.MissingAuthorizationCode,
+							"The redirect did not contain an access token."));
+						return;
+					}
+					newTokens = new OidcTokens(token);
+				}
+			}
+			catch (Exception e)
+			{
+				RaiseLoginFailed(new LoginFailedEventArgs(LoginFailureReason.UnexpectedException,
+					"An exception occurred while processing the login redirect: " + e.Message, exception: e));
 				return;
 			}
 
-			if (OidcProvider.AuthorizationFlow == AuthorizationFlow.AUTHORIZATION_CODE)
-			{
-				string authorizationCode = OidcProvider.GetAuthorizationCode(eventArgs.RedirectParameters);
-				AbstractAuthorizationFlowAnswer answer = await OidcProvider.GetAuthorizationAnswerAsync(authorizationCode, eventArgs.RedirectUri);
-				Tokens = string.IsNullOrEmpty(answer?.access_token)
-					? null
-					: OidcTokens.FromAuthorizationAnswer(answer, DateTime.UtcNow);
-			}
-			else
-			{
-				string token = OidcProvider.GetAccessToken(eventArgs.RedirectParameters);
-				Tokens = string.IsNullOrEmpty(token) ? null : new OidcTokens(token);
-			}
-			eventArgs = null;
-			if (Tokens != null)
-			{
-				LoginCompleted?.Invoke(this, new LoginCompletedEventArgs(Tokens));
-			}
-			else
-			{
-				i5Debug.LogError("An error occurred during the login process. The access token is empty.", this);
-			}
+			// raised outside of the try block: an exception of a subscriber is not a failed login
+			Tokens = newTokens;
+			LoginCompleted?.Invoke(this, new LoginCompletedEventArgs(Tokens));
+		}
+
+		/// <summary>
+		/// Logs the error and raises the LoginFailed event
+		/// </summary>
+		/// <param name="args">The arguments that describe the failure</param>
+		private void RaiseLoginFailed(LoginFailedEventArgs args)
+		{
+			i5Debug.LogError(args.Message, this);
+			LoginFailed?.Invoke(this, args);
 		}
 
 		/// <summary>

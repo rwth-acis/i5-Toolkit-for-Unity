@@ -12,8 +12,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
     /// </summary>
     public class RedirectServerListener : IRedirectServerListener
     {
-        private Thread serverThread;
+        // guards http and serverActive which are accessed by the caller's thread and the listener thread
+        private readonly object serverLock = new object();
         private HttpListener http;
+        private volatile bool serverActive;
 
         /// <summary>
         /// Event which is raised once a redirect is received
@@ -23,7 +25,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <summary>
         /// True if the server is active
         /// </summary>
-        public bool ServerActive { get; private set; }
+        public bool ServerActive => serverActive;
 
         /// <summary>
         /// The URI whrere the server listens for the redirect
@@ -45,19 +47,68 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 
         /// <summary>
         /// Starts the server
+        /// The listener is started synchronously, so this method throws if it cannot be started
+        /// (e.g. because the port is already in use or access to the URI is denied).
+        /// In this case, <see cref="ServerActive"/> stays false and the server can be started again later.
         /// </summary>
         public void StartServer()
         {
-            if (serverThread == null)
+            lock (serverLock)
             {
-                ServerActive = true;
-                serverThread = new Thread(Listen);
+                if (serverActive)
+                {
+                    i5Debug.LogWarning("Server is already running. There is no need to start it at the moment.", this);
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(ListeningUri))
+                {
+                    ListeningUri = GenerateListeningUri();
+                }
+                string origListeningUri = ListeningUri;
+                // some services require the IP address and port without a trailing slash
+                // however, the server requires it to start
+                if (!ListeningUri.EndsWith("/"))
+                {
+                    i5Debug.Log(
+                        "Server's listening URI needs to end with a slash. " +
+                        "I will automatically append this slash.", this);
+                    ListeningUri += "/";
+                }
+
+                HttpListener listener = new HttpListener();
+                try
+                {
+                    listener.Prefixes.Add(ListeningUri);
+                    listener.Start();
+                }
+                catch (Exception)
+                {
+                    try
+                    {
+                        listener.Close();
+                    }
+                    catch (Exception)
+                    {
+                        // the listener is discarded anyway
+                    }
+                    http = null;
+                    serverActive = false;
+                    throw;
+                }
+
+                http = listener;
+                serverActive = true;
+
+                // the thread only waits for the request; it must not keep the process alive
+                Thread serverThread = new Thread(() => Listen(listener, origListeningUri))
+                {
+                    IsBackground = true,
+                    Name = "i5 OIDC redirect listener"
+                };
                 serverThread.Start();
             }
-            else
-            {
-                i5Debug.LogWarning("Server is already running. There is no need to start it at the moment.", this);
-            }
+            i5Debug.Log("OIDC Redirect server now listening on address " + ListeningUri, this);
         }
 
         /// <summary>
@@ -65,79 +116,111 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// </summary>
         public void StopServerImmediately()
         {
-            if (serverThread != null)
+            HttpListener listener;
+            lock (serverLock)
             {
-                serverThread.Abort();
-                // check if http is not null (it might not even have run yet)
-                if (http != null)
+                if (!serverActive)
                 {
-                    http.Stop();
+                    i5Debug.LogWarning("Server is already stopped. There is no need to stop it at the moment.", this);
+                    return;
                 }
-                ServerActive = false;
-                i5Debug.Log("HTTPListener stopped.", this);
+                serverActive = false;
+                listener = http;
+                http = null;
             }
-            else
-            {
-                i5Debug.LogWarning("Server is already stopped. There is no need to stop it at the moment.", this);
-            }
+
+            // closing the listener unblocks the thread that waits for a request; it then exits on its own
+            CloseListener(listener);
+            i5Debug.Log("HTTPListener stopped.", this);
         }
 
         /// <summary>
         /// Listens for requests
-        /// This method should be executed on a separate thread
+        /// This method is executed on a separate thread
         /// </summary>
-        private void Listen()
+        /// <param name="listener">The listener that was started by StartServer</param>
+        /// <param name="redirectUri">The URI that is reported to the receivers of the redirect event</param>
+        private void Listen(HttpListener listener, string redirectUri)
         {
-            http = new HttpListener();
-            if (string.IsNullOrEmpty(ListeningUri))
+            RedirectReceivedEventArgs receivedArgs = null;
+            try
             {
-                ListeningUri = GenerateListeningUri();
-            }
-            string origListeningUri = ListeningUri;
-            // some services require the IP address and port without a trailing slash
-            // however, the server requires it to start
-            if (!ListeningUri.EndsWith("/"))
-            {
-                i5Debug.Log(
-                    "Server's listening URI needs to end with a slash. " +
-                    "I will automatically append this slash.", this);
-                ListeningUri += "/";
-            }
-            http.Prefixes.Add(ListeningUri);
-            http.Start();
-            i5Debug.Log("OIDC Redirect server now listening on address " + ListeningUri, this);
-
-            while (ServerActive)
-            {
-                try
+                while (IsCurrentListener(listener))
                 {
-                    HttpListenerContext context = http.GetContext();
+                    HttpListenerContext context = listener.GetContext();
 
                     byte[] buffer = System.Text.Encoding.UTF8.GetBytes(ResponseString);
                     context.Response.ContentLength64 = buffer.Length;
                     var responseOutput = context.Response.OutputStream;
                     responseOutput.Write(buffer, 0, buffer.Length);
                     responseOutput.Close();
-                    http.Stop();
-                    ServerActive = false;
-                    i5Debug.Log("Redirect was received. Server stopped", this);
 
-                    RedirectReceivedEventArgs args = 
-                        new RedirectReceivedEventArgs(context.Request.QueryString.ToDictionary(), origListeningUri);
-                    RedirectReceived?.Invoke(this, args);
+                    receivedArgs = new RedirectReceivedEventArgs(context.Request.QueryString.ToDictionary(), redirectUri);
+                    // one redirect is enough: shut the server down
+                    break;
                 }
-                catch (ThreadAbortException)
+            }
+            catch (Exception) when (!IsCurrentListener(listener))
+            {
+                // the server was stopped on purpose, which unblocks GetContext with an exception
+            }
+            catch (Exception e)
+            {
+                i5Debug.LogError("OIDC server encountered an error: " + e.ToString() + "\nShutting server down.", this);
+            }
+            finally
+            {
+                // leave the server in a consistent state whatever happened: not active, listener closed
+                lock (serverLock)
                 {
-                    i5Debug.Log("OIDC server was shut shown manually.", this);
+                    if (ReferenceEquals(http, listener))
+                    {
+                        http = null;
+                        serverActive = false;
+                    }
                 }
-                catch (Exception e)
-                {
-                    i5Debug.LogError("OIDC server encountered an error: " + e.ToString() + "\nShutting server down.", this);
-                }
-                finally
-                {
-                    serverThread = null;
-                }
+                CloseListener(listener);
+            }
+
+            // raised after the server was shut down and outside of the try block above
+            // so that an exception of a subscriber is not reported as a server error
+            if (receivedArgs != null)
+            {
+                i5Debug.Log("Redirect was received. Server stopped", this);
+                RedirectReceived?.Invoke(this, receivedArgs);
+            }
+        }
+
+        /// <summary>
+        /// Checks if the given listener is the one of the currently running server
+        /// </summary>
+        /// <param name="listener">The listener to check</param>
+        /// <returns>Returns true if the server is active and uses this listener</returns>
+        private bool IsCurrentListener(HttpListener listener)
+        {
+            lock (serverLock)
+            {
+                return serverActive && ReferenceEquals(http, listener);
+            }
+        }
+
+        /// <summary>
+        /// Closes a listener without throwing
+        /// </summary>
+        /// <param name="listener">The listener to close; can be null</param>
+        private static void CloseListener(HttpListener listener)
+        {
+            if (listener == null)
+            {
+                return;
+            }
+            try
+            {
+                listener.Close();
+            }
+            catch (Exception)
+            {
+                // closing an already closed listener must not cause errors
             }
         }
 

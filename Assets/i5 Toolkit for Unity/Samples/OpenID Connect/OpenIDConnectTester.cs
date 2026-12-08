@@ -14,14 +14,24 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         {
             if (Input.GetKeyDown(KeyCode.F5))
             {
-                // only subscribe to the event if it was not yet done before, e.g. in a failed login attempt
+                // only subscribe to the events if it was not yet done before, e.g. in a login attempt that is still running
                 if (!isSubscribedToOidc)
                 {
                     ServiceManager.GetService<OpenIDConnectService>().LoginCompleted += OpenIDConnectTester_LoginCompleted;
+                    ServiceManager.GetService<OpenIDConnectService>().LoginFailed += OpenIDConnectTester_LoginFailed;
                     isSubscribedToOidc = true;
                 }
                 await ServiceManager.GetService<OpenIDConnectService>().OpenLoginPageAsync();
             }
+        }
+
+        private void OpenIDConnectTester_LoginFailed(object sender, LoginFailedEventArgs e)
+        {
+            // the error was already logged by the service; here, the app could e.g. hide a "logging in..." indicator
+            i5Debug.Log("Login failed (" + e.Reason + "): " + e.Message, this);
+            ServiceManager.GetService<OpenIDConnectService>().LoginCompleted -= OpenIDConnectTester_LoginCompleted;
+            ServiceManager.GetService<OpenIDConnectService>().LoginFailed -= OpenIDConnectTester_LoginFailed;
+            isSubscribedToOidc = false;
         }
 
         private async void OpenIDConnectTester_LoginCompleted(object sender, LoginCompletedEventArgs e)
@@ -33,6 +43,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
             i5Debug.Log("ID token received: " + (e.Tokens.IdToken != null)
                 + ", refresh token received: " + (e.Tokens.RefreshToken != null), this);
             ServiceManager.GetService<OpenIDConnectService>().LoginCompleted -= OpenIDConnectTester_LoginCompleted;
+            ServiceManager.GetService<OpenIDConnectService>().LoginFailed -= OpenIDConnectTester_LoginFailed;
             isSubscribedToOidc = false;
 
             IUserInfo userInfo = await ServiceManager.GetService<OpenIDConnectService>().GetUserDataAsync();

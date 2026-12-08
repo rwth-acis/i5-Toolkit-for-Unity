@@ -155,10 +155,55 @@ Once the button is clicked, first create an instance of the <xref:i5.Toolkit.Cor
 After that, assign the instance to the <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> property of the service.
 
 Before starting the login process, subscribe to the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event to get notified once the login procedure is completed.
+Also subscribe to the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginFailed> event so that your app can react if the login does not succeed.
+Every login attempt ends in exactly one of these two events.
 To start the login process, call the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.OpenLoginPageAsync> method of the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService>.
 This will show the login page of the provider to the user in the system's default browser.
 Once the user is logged in, all the necessary redirects and requests to get the access token are made automatically.
 After the login process has finished successfully, the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event is raised.
+
+#### Handling Failed Logins
+
+The <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginFailed> event is raised if a login attempt fails, e.g., because the user cancelled the login or the provider rejected the request.
+The service is ready for a new login attempt afterwards.
+The <xref:i5.Toolkit.Core.OpenIDConnectClient.LoginFailedEventArgs> contain a <xref:i5.Toolkit.Core.OpenIDConnectClient.LoginFailureReason> and a message; the error is also written to the log.
+If you do not subscribe to the event, a failed login is only visible in the log.
+
+| Reason | Meaning | Additional data |
+|--------|---------|-----------------|
+| `ConfigurationError` | The OIDC provider or the redirect server listener is not set | |
+| `EndpointsUnavailable` | The endpoints of the provider could not be fetched, e.g., because the server name is wrong or the device is offline | `Exception` if one was thrown |
+| `RedirectServerFailed` | The server that waits for the redirect could not be started, e.g., because the port is in use | `Exception` |
+| `ProviderError` | The provider returned an error in the redirect, e.g., `access_denied` if the user cancelled the login | `ProviderError`, `ProviderErrorDescription` |
+| `MissingAuthorizationCode` | The redirect did not contain an authorization code (or an access token for the implicit flow) | |
+| `TokenRequestFailed` | The request for the tokens failed | `TokenRequest` (see below) |
+| `UnexpectedException` | Any other exception while opening the login page or processing the redirect | `Exception` |
+
+```csharp
+ServiceManager.GetService<OpenIDConnectService>().LoginFailed += OnLoginFailed;
+
+private void OnLoginFailed(object sender, LoginFailedEventArgs e)
+{
+    switch (e.Reason)
+    {
+        case LoginFailureReason.ProviderError when e.ProviderError == "access_denied":
+            // the user cancelled the login
+            break;
+        case LoginFailureReason.TokenRequestFailed
+            when e.TokenRequest?.ErrorKind == TokenRequestErrorKind.NetworkError:
+            // ask the user to check the internet connection
+            break;
+        default:
+            Debug.Log("Login failed: " + e.Message);
+            break;
+    }
+}
+```
+
+A failed login attempt does not log out a user who is already logged in.
+Subscribe to the events when your app starts, not only when the user clicks a login button:
+on mobile devices, the app might be closed while the user logs in at the provider and is then started again by the redirect.
+The login events are raised on the main thread for failures that occur while the redirect is processed.
 
 #### Accessing the Tokens
 
@@ -192,10 +237,13 @@ private void OnLoginCompleted(object sender, LoginCompletedEventArgs e)
 > Providers only issue refresh tokens if the client is configured for it, e.g., Google only sends a refresh token if offline access is requested.
 > Details on using refresh tokens will follow.
 
-If you write your own provider, implement <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAuthorizationAnswerAsync(System.String,System.String)> to deliver all tokens.
+If you write your own provider, implement <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.RequestTokensAsync(System.String,System.String)> to deliver all tokens.
+It returns a <xref:i5.Toolkit.Core.OpenIDConnectClient.TokenRequestResult>: if its `Success` property is true, `Answer` contains the response of the token endpoint.
+Otherwise, `ErrorKind` tells why the request failed (e.g., `NetworkError` if there was no response, `HttpError` for an HTTP error status or `ProviderError` if the provider returned an OAuth error such as `invalid_grant`) and `StatusCode`, `Error` and `ErrorDescription` contain the details.
+Use `TokenRequestResult.Succeeded` and `TokenRequestResult.Failed` to create the results.
 If you do not implement it, a default implementation uses <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAccessTokenFromCodeAsync(System.String,System.String)> and the tokens only contain the access token.
 <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAccessTokenFromCodeAsync(System.String,System.String)> is obsolete and will be removed in a future major version.
-If you call it in your own code, call <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.GetAuthorizationAnswerAsync(System.String,System.String)> instead and read the access token from its answer.
+If you call it in your own code, call <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider.RequestTokensAsync(System.String,System.String)> instead and read the access token from the `Answer` of its result.
 If you derive from <xref:i5.Toolkit.Core.OpenIDConnectClient.AbstractOidcProvider>, you can instead customize the token request by overriding `ParseTokenResponse` and `CreateTokenRequestHeaders`.
 
 

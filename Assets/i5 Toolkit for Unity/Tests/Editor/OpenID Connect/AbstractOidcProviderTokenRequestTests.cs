@@ -22,7 +22,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
     public class AbstractOidcProviderTokenRequestTests
     {
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_Success_ReturnsCompleteAnswer()
+        public IEnumerator RequestTokensAsync_Success_ReturnsCompleteAnswer()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -37,18 +37,20 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(answer);
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1/");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.AreSame(answer, task.Result);
-            Assert.AreEqual("myRefreshToken", task.Result.refresh_token);
-            Assert.AreEqual("myIdToken", task.Result.id_token);
-            Assert.AreEqual(3600, task.Result.expires_in);
+            Assert.IsTrue(task.Result.Success);
+            Assert.AreEqual(TokenRequestErrorKind.None, task.Result.ErrorKind);
+            Assert.AreSame(answer, task.Result.Answer);
+            Assert.AreEqual("myRefreshToken", task.Result.Answer.refresh_token);
+            Assert.AreEqual("myIdToken", task.Result.Answer.id_token);
+            Assert.AreEqual(3600, task.Result.Answer.expires_in);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_SendsGrantTypeCodeRedirectUriAndClientCredentialsInBody()
+        public IEnumerator RequestTokensAsync_SendsGrantTypeCodeRedirectUriAndClientCredentialsInBody()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -66,7 +68,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:1234/");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1:1234/");
 
             yield return AsyncTest.WaitForTask(task);
 
@@ -81,22 +83,24 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_NoClientData_ReturnsNull()
+        public IEnumerator RequestTokensAsync_NoClientData_ReturnsMissingClientData()
         {
             LearningLayersOidcProvider provider = CreateProvider();
 
             LogAssert.Expect(LogType.Error,
                 new Regex(@"\w*No client data supplied for the OpenID Connect Client\w*"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.MissingClientData, task.Result.ErrorKind);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_WebResponseFailed_ReturnsNull()
+        public IEnumerator RequestTokensAsync_WebResponseFailedWithCode_ReturnsHttpError()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -104,15 +108,19 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             LogAssert.Expect(LogType.Error, new Regex(@"\w*my error\w*"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.HttpError, task.Result.ErrorKind);
+            Assert.AreEqual(400, task.Result.StatusCode);
+            StringAssert.Contains("my error", task.Result.Message);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_AnswerContainsError_ReturnsNullAndLogsError()
+        public IEnumerator RequestTokensAsync_AnswerContainsError_ReturnsProviderErrorAndLogsError()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -126,15 +134,20 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             LogAssert.Expect(LogType.Error, new Regex(@"bad_verification_code.*The code passed is incorrect or expired"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.ProviderError, task.Result.ErrorKind);
+            Assert.AreEqual(200, task.Result.StatusCode);
+            Assert.AreEqual("bad_verification_code", task.Result.Error);
+            Assert.AreEqual("The code passed is incorrect or expired.", task.Result.ErrorDescription);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_AnswerWithoutAccessToken_ReturnsNull()
+        public IEnumerator RequestTokensAsync_AnswerWithoutAccessToken_ReturnsMissingAccessToken()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -144,15 +157,17 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             LogAssert.Expect(LogType.Error, new Regex(@"\w*did not contain an access token\w*"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.MissingAccessToken, task.Result.ErrorKind);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_ParseFailed_ReturnsNull()
+        public IEnumerator RequestTokensAsync_ParseReturnsNull_ReturnsInvalidResponse()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -162,15 +177,17 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             LogAssert.Expect(LogType.Error, new Regex(@"\w*Could not parse the token response\w*"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.InvalidResponse, task.Result.ErrorKind);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_TokenEndpointMissing_InitializesEndpoints()
+        public IEnumerator RequestTokensAsync_TokenEndpointMissing_InitializesEndpoints()
         {
             LearningLayersOidcProvider provider = CreateProvider();
             provider.ClientData = new ClientData("myClientId", "myClientSecret");
@@ -190,12 +207,12 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
                 .Returns(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1/");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
 
             yield return AsyncTest.WaitForTask(task);
 
             Assert.AreEqual("https://www.myprovider.com/discovered/token", requestUri);
-            Assert.IsNotNull(task.Result);
+            Assert.IsTrue(task.Result.Success);
         }
 
         [UnityTest]
@@ -215,6 +232,106 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             yield return AsyncTest.WaitForTask(task);
 
             Assert.AreEqual("myAccessToken", task.Result);
+        }
+
+        [UnityTest]
+        public IEnumerator RequestTokensAsync_NoResponseCode_ReturnsNetworkError()
+        {
+            LearningLayersOidcProvider provider = CreateProvider();
+            provider.ClientData = new ClientData("myClientId", "myClientSecret");
+            ReturnsWebResponse(provider, new WebResponse<string>("Cannot connect to destination host", 0));
+
+            LogAssert.Expect(LogType.Error, new Regex(@"Cannot connect to destination host"));
+
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(TokenRequestErrorKind.NetworkError, task.Result.ErrorKind);
+            Assert.AreEqual(0, task.Result.StatusCode);
+            Assert.AreEqual("Cannot connect to destination host", task.Result.Message);
+        }
+
+        [UnityTest]
+        public IEnumerator RequestTokensAsync_ServerErrorWithHtmlBody_ReturnsHttpError()
+        {
+            LearningLayersOidcProvider provider = CreateProvider();
+            provider.ClientData = new ClientData("myClientId", "myClientSecret");
+            ReturnsWebResponse(provider, new WebResponse<string>(false, "<html>Internal error</html>", null, 500, "HTTP/1.1 500 Internal Server Error"));
+            A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
+                .Throws(new System.ArgumentException("Invalid JSON"));
+
+            LogAssert.Expect(LogType.Error, new Regex(@"500 Internal Server Error"));
+
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(TokenRequestErrorKind.HttpError, task.Result.ErrorKind);
+            Assert.AreEqual(500, task.Result.StatusCode);
+            Assert.IsNull(task.Result.Error);
+        }
+
+        [UnityTest]
+        public IEnumerator RequestTokensAsync_HttpErrorWithOAuthErrorBody_ReturnsProviderError()
+        {
+            LearningLayersOidcProvider provider = CreateProvider();
+            provider.ClientData = new ClientData("myClientId", "myClientSecret");
+            ReturnsWebResponse(provider, new WebResponse<string>(false,
+                "{\"error\":\"invalid_grant\",\"error_description\":\"Code not valid\"}", null, 400, "HTTP/1.1 400 Bad Request"));
+            A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
+                .Returns(new AbstractAuthorizationFlowAnswer() { error = "invalid_grant", error_description = "Code not valid" });
+
+            LogAssert.Expect(LogType.Error, new Regex(@"400 Bad Request"));
+
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(TokenRequestErrorKind.ProviderError, task.Result.ErrorKind);
+            Assert.AreEqual(400, task.Result.StatusCode);
+            Assert.AreEqual("invalid_grant", task.Result.Error);
+            Assert.AreEqual("Code not valid", task.Result.ErrorDescription);
+        }
+
+        [UnityTest]
+        public IEnumerator RequestTokensAsync_SuccessResponseNotJson_ReturnsInvalidResponse()
+        {
+            LearningLayersOidcProvider provider = CreateProvider();
+            provider.ClientData = new ClientData("myClientId", "myClientSecret");
+            ReturnsWebResponse(provider, new WebResponse<string>("not json", null, 200));
+            A.CallTo(() => provider.JsonSerializer.FromJson<AbstractAuthorizationFlowAnswer>(A<string>.Ignored))
+                .Throws(new System.ArgumentException("Invalid JSON"));
+
+            LogAssert.Expect(LogType.Error, new Regex(@"Could not parse the token response"));
+
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(TokenRequestErrorKind.InvalidResponse, task.Result.ErrorKind);
+        }
+
+        [UnityTest]
+        public IEnumerator GetAccessTokenFromCodeAsync_RequestFailed_ReturnsEmptyString()
+        {
+            LearningLayersOidcProvider provider = CreateProvider();
+            provider.ClientData = new ClientData("myClientId", "myClientSecret");
+            ReturnsWebResponse(provider, new WebResponse<string>("Cannot connect", 0));
+
+            LogAssert.Expect(LogType.Error, new Regex(@"Cannot connect"));
+
+#pragma warning disable CS0618
+            Task<string> task = provider.GetAccessTokenFromCodeAsync("myCode", "http://127.0.0.1/");
+#pragma warning restore CS0618
+
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual("", task.Result);
         }
 
         private void ReturnsWebResponse(LearningLayersOidcProvider provider, WebResponse<string> response)

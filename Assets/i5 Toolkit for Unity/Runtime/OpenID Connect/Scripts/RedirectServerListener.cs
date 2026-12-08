@@ -65,21 +65,24 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
                 {
                     ListeningUri = GenerateListeningUri();
                 }
-                string origListeningUri = ListeningUri;
                 // some services require the IP address and port without a trailing slash
                 // however, the server requires it to start
-                if (!ListeningUri.EndsWith("/"))
+                // ListeningUri stays unchanged so that the login request, the redirect event and the token request
+                // all use exactly the URI that was configured
+                string origListeningUri = ListeningUri;
+                string prefix = ListeningUri;
+                if (!prefix.EndsWith("/"))
                 {
                     i5Debug.Log(
                         "Server's listening URI needs to end with a slash. " +
-                        "I will automatically append this slash.", this);
-                    ListeningUri += "/";
+                        "I will automatically append this slash for the listener.", this);
+                    prefix += "/";
                 }
 
                 HttpListener listener = new HttpListener();
                 try
                 {
-                    listener.Prefixes.Add(ListeningUri);
+                    listener.Prefixes.Add(prefix);
                     listener.Start();
                 }
                 catch (Exception)

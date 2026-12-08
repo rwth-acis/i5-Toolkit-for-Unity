@@ -96,6 +96,34 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.IsTrue(rsl.ServerActive);
         }
 
+        [UnityTest]
+        public IEnumerator StartServer_UriWithoutTrailingSlash_ListeningUriAndRedirectUriUnchanged()
+        {
+            RedirectServerListener rsl = CreateServer();
+            string uriWithSlash = rsl.GenerateListeningUri();
+            string uri = uriWithSlash.TrimEnd('/');
+            rsl.ListeningUri = uri;
+            RedirectReceivedEventArgs received = null;
+            rsl.RedirectReceived += (sender, args) => received = args;
+
+            rsl.StartServer();
+
+            // the login page and the token request must use exactly the URI that was configured
+            Assert.IsTrue(rsl.ServerActive);
+            Assert.AreEqual(uri, rsl.ListeningUri);
+
+            Task<string> request = SendRequestAsync(uriWithSlash + "?code=abc");
+            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+            while (received == null && DateTime.UtcNow < deadline)
+            {
+                yield return null;
+            }
+
+            Assert.IsNotNull(received, "The redirect was not received in time");
+            Assert.AreEqual(uri, received.RedirectUri);
+            yield return AsyncTest.WaitForTask(request);
+        }
+
         [Test]
         public void StartServer_InvalidUri_ThrowsAndServerInactive()
         {

@@ -56,6 +56,177 @@ namespace i5.Toolkit.Core.Tests.Utilities
             Assert.AreEqual("1", retrieved);
         }
 
+        /// <summary>
+        /// Checks that only the first = splits key and value
+        /// </summary>
+        [Test]
+        public void GetUriParameters_ValueContainsEquals_KeepsWholeValue()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a=b=="));
+            Assert.AreEqual("b==", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks that %xx sequences are decoded
+        /// </summary>
+        [Test]
+        public void GetUriParameters_EncodedValue_IsDecoded()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?code=4%2F0A"));
+            Assert.AreEqual("4/0A", parameters["code"]);
+        }
+
+        /// <summary>
+        /// Checks that + is decoded to a space
+        /// </summary>
+        [Test]
+        public void GetUriParameters_Plus_IsDecodedToSpace()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a=hello+world"));
+            Assert.AreEqual("hello world", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks that a parameter with an empty value is kept
+        /// </summary>
+        [Test]
+        public void GetUriParameters_EmptyValue_KeptAsEmptyString()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a="));
+            Assert.AreEqual(1, parameters.Count);
+            Assert.AreEqual("", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks that a key without = gets an empty value
+        /// </summary>
+        [Test]
+        public void GetUriParameters_KeyWithoutEquals_EmptyValue()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a&b=1"));
+            Assert.AreEqual(2, parameters.Count);
+            Assert.AreEqual("", parameters["a"]);
+            Assert.AreEqual("1", parameters["b"]);
+        }
+
+        /// <summary>
+        /// Checks that a second ? does not break parsing
+        /// </summary>
+        [Test]
+        public void GetUriParameters_SecondQuestionMarkInValue_KeptInValue()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a=b?c"));
+            Assert.AreEqual("b?c", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks that the fragment is not part of the query parameters
+        /// </summary>
+        [Test]
+        public void GetUriParameters_FragmentAfterQuery_IsIgnored()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a=1#frag=2"));
+            Assert.AreEqual(1, parameters.Count);
+            Assert.AreEqual("1", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks that empty segments are skipped
+        /// </summary>
+        [Test]
+        public void GetUriParameters_EmptySegments_AreSkipped()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a=1&&b=2&"));
+            Assert.AreEqual(2, parameters.Count);
+        }
+
+        /// <summary>
+        /// Checks that the first occurrence of a duplicate key wins
+        /// </summary>
+        [Test]
+        public void GetUriParameters_DuplicateKey_FirstWins()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("http://www.google.de?a=1&a=2"));
+            Assert.AreEqual(1, parameters.Count);
+            Assert.AreEqual("1", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks parsing for a custom scheme uri
+        /// </summary>
+        [Test]
+        public void GetUriParameters_CustomSchemeWithPath_ParsesParameters()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("i5:/?code=x&state=y"));
+            Assert.AreEqual("x", parameters["code"]);
+            Assert.AreEqual("y", parameters["state"]);
+        }
+
+        /// <summary>
+        /// Checks parsing for a custom scheme uri with a host
+        /// </summary>
+        [Test]
+        public void GetUriParameters_CustomSchemeWithHost_ParsesParameters()
+        {
+            Dictionary<string, string> parameters = UriUtils.GetUriParameters(new Uri("i5://login?code=x"));
+            Assert.AreEqual("x", parameters["code"]);
+        }
+
+        /// <summary>
+        /// Checks that fragment parameters are parsed
+        /// </summary>
+        [Test]
+        public void GetUriFragments_Fragment_ParsesParameters()
+        {
+            Dictionary<string, string> fragments = UriUtils.GetUriFragments(new Uri("http://www.google.de/cb#access_token=x&state=y"));
+            Assert.AreEqual(2, fragments.Count);
+            Assert.AreEqual("x", fragments["access_token"]);
+            Assert.AreEqual("y", fragments["state"]);
+        }
+
+        /// <summary>
+        /// Checks that a missing fragment gives an empty dictionary
+        /// </summary>
+        [Test]
+        public void GetUriFragments_NoFragment_ReturnsEmptyDictionary()
+        {
+            Dictionary<string, string> fragments = UriUtils.GetUriFragments(new Uri("http://www.google.de?a=1"));
+            Assert.NotNull(fragments);
+            Assert.AreEqual(0, fragments.Count);
+        }
+
+        /// <summary>
+        /// Checks that a leading ? is accepted
+        /// </summary>
+        [Test]
+        public void ParseQueryString_WithLeadingQuestionMark_ParsesParameters()
+        {
+            Dictionary<string, string> parameters = UriUtils.ParseQueryString("?a=1&b=2");
+            Assert.AreEqual(2, parameters.Count);
+            Assert.AreEqual("1", parameters["a"]);
+        }
+
+        /// <summary>
+        /// Checks that the leading ? is optional
+        /// </summary>
+        [Test]
+        public void ParseQueryString_WithoutLeadingQuestionMark_ParsesParameters()
+        {
+            Dictionary<string, string> parameters = UriUtils.ParseQueryString("a=1&b=2");
+            Assert.AreEqual(2, parameters.Count);
+            Assert.AreEqual("2", parameters["b"]);
+        }
+
+        /// <summary>
+        /// Checks that null and empty input give an empty dictionary
+        /// </summary>
+        [Test]
+        public void ParseQueryString_NullOrEmpty_ReturnsEmptyDictionary()
+        {
+            Assert.AreEqual(0, UriUtils.ParseQueryString(null).Count);
+            Assert.AreEqual(0, UriUtils.ParseQueryString("").Count);
+        }
+
         [Test]
         public void WordArrayToSpaceEscapedString_EmptyArray_EmptyString()
         {

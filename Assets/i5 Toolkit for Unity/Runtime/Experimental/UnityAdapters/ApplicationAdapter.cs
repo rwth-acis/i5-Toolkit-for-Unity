@@ -13,17 +13,31 @@ namespace i5.Toolkit.Core.Experimental.UnityAdapters
         /// </summary>
         public string AbsoluteURL => Application.absoluteURL;
 
-        /// <summary>
-        /// Connects to Application.deepLinkActivated
-        /// </summary>
-        public event EventHandler<string> DeepLinkActivated;
+        private EventHandler<string> deepLinkActivated;
 
         /// <summary>
-        /// Creates a new instance of the ApplicationWrapper
+        /// Connects to Application.deepLinkActivated.
+        /// The adapter only subscribes to Unity's static event while it has subscribers itself,
+        /// so that an unused adapter is not kept alive by the static event.
         /// </summary>
-        public ApplicationAdapter()
+        public event EventHandler<string> DeepLinkActivated
         {
-            Application.deepLinkActivated += OnDeepLinkActivated;
+            add
+            {
+                if (deepLinkActivated == null)
+                {
+                    Application.deepLinkActivated += OnDeepLinkActivated;
+                }
+                deepLinkActivated += value;
+            }
+            remove
+            {
+                deepLinkActivated -= value;
+                if (deepLinkActivated == null)
+                {
+                    Application.deepLinkActivated -= OnDeepLinkActivated;
+                }
+            }
         }
 
         /// <summary>
@@ -32,7 +46,7 @@ namespace i5.Toolkit.Core.Experimental.UnityAdapters
         /// <param name="obj"></param>
         private void OnDeepLinkActivated(string obj)
         {
-            DeepLinkActivated?.Invoke(null, obj);
+            deepLinkActivated?.Invoke(null, obj);
         }
     }
 }

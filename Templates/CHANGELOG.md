@@ -5,6 +5,7 @@ This document keeps track of the changes between versions of the toolkit.
 ## Unreleased
 
 ### Added
+- Added `UriUtils.ParseQueryString` which parses a query string into a dictionary
 - Added `OidcTokens` and `OpenIDConnectService.Tokens` (also on `IOpenIDConnectService`) which give access to the access token, ID token, refresh token, granted scopes and expiry time of a login (based on PR #27 by @kantagara)
 - Added `IOidcProvider.RequestTokensAsync` which returns a `TokenRequestResult` with the complete answer of the token endpoint or the reason why the request failed; it has a default implementation so that existing custom providers keep working
 - Added `IUserInfo.Subject`, a stable and unique user ID (`sub`; `id` for GitHub). It is a default interface member that returns `null`, so custom `IUserInfo` implementations keep working. Implemented for `AbstractUserInfo`, `GitHubUserInfo`, `GoogleUserInfo` and `LearningLayersUserInfo`
@@ -13,6 +14,7 @@ This document keeps track of the changes between versions of the toolkit.
 - Added `TokenRequestResult` and `TokenRequestErrorKind` which describe the result of a token request, including whether it failed because of the network, an HTTP error or an OAuth error such as `invalid_grant`
 
 ### Changed
+- `UriUtils.GetUriParameters` and `GetUriFragments` now return decoded values (`%xx` and `+`). If you decode `DeepLinkArgs.Parameters` yourself, remove your own `UnescapeDataString` calls
 - `LoginCompleted` of the OpenID Connect service is now an `EventHandler<LoginCompletedEventArgs>` that provides the received tokens. Existing `(object, EventArgs)` handlers keep working; custom implementations of `IOpenIDConnectService` have to be updated
 - The OpenID Connect service now calls `RequestTokensAsync` instead of `GetAccessTokenFromCodeAsync`. Custom providers that derive from `AbstractOidcProvider` and override `GetAccessTokenFromCodeAsync` have to override `RequestTokensAsync` (or `ParseTokenResponse`) instead
 - `GetAccessTokenFromCodeAsync` of `IOidcProvider` and `AbstractOidcProvider` is now marked as obsolete and will be removed in a future major version. Use `RequestTokensAsync` instead and read the access token from the `Answer` of its result
@@ -27,6 +29,8 @@ This document keeps track of the changes between versions of the toolkit.
 - `AbstractOidcProvider` has the new hooks `CreateUserInfoRequestHeaders` and `ParseUserInfo`; the user info request is implemented only once. `GitHubOidcProvider` no longer overrides `GetUserInfoAsync` (subclasses that call or override it still work)
 
 ### Fixed
+- `UriUtils.GetUriParameters` and `GetUriFragments` keep values that contain `=` and empty values, tolerate a fragment and a second `?`, and never return `null` any more. This affects the deep link parameters of the `DeepLinkingService` and the OpenID Connect deep link redirect, e.g., Google authorization codes
+- `ApplicationAdapter` no longer stays subscribed to `Application.deepLinkActivated` when nobody listens to its event
 - A failed login no longer leaves the OpenID Connect service stuck: errors in the redirect (e.g., the user cancelled the login), a missing authorization code, failed token requests and exceptions now raise `LoginFailed`, and no token request is sent with an empty authorization code
 - The redirect server is no longer started if the endpoints of the provider cannot be fetched, and a redirect server that failed to start no longer reports itself as active
 - `RedirectServerListener.StopServerImmediately` no longer uses `Thread.Abort`, which is not supported on .NET Core / CoreCLR

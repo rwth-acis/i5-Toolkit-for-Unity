@@ -6,23 +6,30 @@ This document keeps track of the changes between versions of the toolkit.
 
 ### Added
 - Added `OidcTokens` and `OpenIDConnectService.Tokens` (also on `IOpenIDConnectService`) which give access to the access token, ID token, refresh token, granted scopes and expiry time of a login (based on PR #27 by @kantagara)
-- Added `IOidcProvider.GetAuthorizationAnswerAsync` which returns the complete answer of the token endpoint; it has a default implementation so that existing custom providers keep working
+- Added `IOidcProvider.RequestTokensAsync` which returns a `TokenRequestResult` with the complete answer of the token endpoint or the reason why the request failed; it has a default implementation so that existing custom providers keep working
 - Added `IUserInfo.Subject`, a stable and unique user ID (`sub`; `id` for GitHub). It is a default interface member that returns `null`, so custom `IUserInfo` implementations keep working. Implemented for `AbstractUserInfo`, `GitHubUserInfo`, `GoogleUserInfo` and `LearningLayersUserInfo`
 - Added `GoogleUserInfo.Picture`, `GoogleUserInfo.EmailVerified` and `LearningLayersUserInfo.EmailVerified`
+- Added the `LoginFailed` event (with `LoginFailedEventArgs` and `LoginFailureReason`) to the OpenID Connect service. Every login attempt now ends in either `LoginCompleted` or `LoginFailed`, e.g., if the user cancels the login or the token request fails. Custom implementations of `IOpenIDConnectService` have to add the event
+- Added `TokenRequestResult` and `TokenRequestErrorKind` which describe the result of a token request, including whether it failed because of the network, an HTTP error or an OAuth error such as `invalid_grant`
 
 ### Changed
 - `LoginCompleted` of the OpenID Connect service is now an `EventHandler<LoginCompletedEventArgs>` that provides the received tokens. Existing `(object, EventArgs)` handlers keep working; custom implementations of `IOpenIDConnectService` have to be updated
-- The OpenID Connect service now calls `GetAuthorizationAnswerAsync` instead of `GetAccessTokenFromCodeAsync`. Custom providers that derive from `AbstractOidcProvider` and override `GetAccessTokenFromCodeAsync` have to override `GetAuthorizationAnswerAsync` (or `ParseTokenResponse`) instead
-- `GetAccessTokenFromCodeAsync` of `IOidcProvider` and `AbstractOidcProvider` is now marked as obsolete and will be removed in a future major version. Use `GetAuthorizationAnswerAsync` instead and read the access token from its answer
+- The OpenID Connect service now calls `RequestTokensAsync` instead of `GetAccessTokenFromCodeAsync`. Custom providers that derive from `AbstractOidcProvider` and override `GetAccessTokenFromCodeAsync` have to override `RequestTokensAsync` (or `ParseTokenResponse`) instead
+- `GetAccessTokenFromCodeAsync` of `IOidcProvider` and `AbstractOidcProvider` is now marked as obsolete and will be removed in a future major version. Use `RequestTokensAsync` instead and read the access token from the `Answer` of its result
 - The token request is now implemented only once in `AbstractOidcProvider` (the Google and GitHub providers customize it); the token response model `AbstractAuthorizationFlowAnswer` now also contains `expires_in`, `refresh_token`, `id_token`, `error` and `error_description`
 - `GoogleAuthorizationFlowAnswer.expires_in` is now an `int` (inherited from `AbstractAuthorizationFlowAnswer`) instead of a `string`
 - `OpenIDConnectService.AccessToken` is `null` instead of an empty string if no user is logged in (e.g. after logging out)
 - Raised the minimum Unity version to Unity 6 (6000.0)
 - The GitHub OpenID Connect provider now sends the client credentials and the authorization code in the body of the token request instead of the URL query
 - The GitHub OpenID Connect provider no longer sends the access token as a URL query parameter when fetching user information; it is only sent in the Authorization header
+- `RedirectServerListener.StartServer` now starts the listener synchronously and throws an exception if it cannot be started (e.g., because the port is in use); custom callers of `StartServer` should catch it. The listener thread is now a background thread
+- `OpenLoginPageAsync` now checks that the provider returns an authorization endpoint; custom providers must not return `null` or empty endpoints from `InitializeEndpointsAsync`
 - `AbstractOidcProvider` has the new hooks `CreateUserInfoRequestHeaders` and `ParseUserInfo`; the user info request is implemented only once. `GitHubOidcProvider` no longer overrides `GetUserInfoAsync` (subclasses that call or override it still work)
 
 ### Fixed
+- A failed login no longer leaves the OpenID Connect service stuck: errors in the redirect (e.g., the user cancelled the login), a missing authorization code, failed token requests and exceptions now raise `LoginFailed`, and no token request is sent with an empty authorization code
+- The redirect server is no longer started if the endpoints of the provider cannot be fetched, and a redirect server that failed to start no longer reports itself as active
+- `RedirectServerListener.StopServerImmediately` no longer uses `Thread.Abort`, which is not supported on .NET Core / CoreCLR
 - GitHub `GitHubUserInfo.Username` now returns the login name (it was empty or the profile name) and `FullName` falls back to the login. Google and Learning Layers user info is now parsed into `GoogleUserInfo` and `LearningLayersUserInfo` (Learning Layers `Username` is now `preferred_username` instead of the display name, `FullName` is built from given and family name). `FullName` no longer contains stray spaces. Apps that stored `Username` of GitHub or Learning Layers users should switch to `Subject`
 - Token responses that contain an `error` (e.g. from GitHub, which answers with HTTP 200) or no access token are now treated as a failed login instead of an empty access token
 - Fixed the Google OpenID Connect provider appending `code?` to the redirect URI which caused Google to reject the login, e.g., with custom URI schemes on Android (based on PR #27 by @kantagara).

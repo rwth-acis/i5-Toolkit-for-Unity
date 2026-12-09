@@ -156,23 +156,24 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
         /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
-        /// <remarks>Obsolete: use or override <see cref="GetAuthorizationAnswerAsync(string, string)"/> instead.
+        /// <remarks>Obsolete: use or override <see cref="RequestTokensAsync(string, string)"/> instead.
         /// This method will be removed in a future major version.</remarks>
-        [Obsolete("Use GetAuthorizationAnswerAsync instead and read the access token from its answer. This method will be removed in a future major version.")]
+        [Obsolete("Use RequestTokensAsync instead and read the access token from the Answer of its result. This method will be removed in a future major version.")]
         public virtual async Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri)
         {
-            AbstractAuthorizationFlowAnswer answer = await GetAuthorizationAnswerAsync(code, redirectUri);
-            return answer?.access_token ?? "";
+            TokenRequestResult result = await RequestTokensAsync(code, redirectUri);
+            return result != null && result.Success ? result.Answer.access_token : "";
         }
 
         /// <summary>
-        /// Gets the complete answer of the token endpoint based on a previously retrieved authorization code
+        /// Requests the tokens (the complete answer of the token endpoint) based on a previously retrieved authorization code
         /// </summary>
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
-        /// <returns>Returns the authorization answer if the request was successful and the answer contains an access token;
-        /// otherwise null (the reason is logged as an error)</returns>
-        public virtual Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri)
+        /// <returns>Returns a result that contains the authorization answer if the request was successful and
+        /// the answer contains an access token; otherwise it describes why the request failed
+        /// (the reason is also logged as an error)</returns>
+        public virtual Task<TokenRequestResult> RequestTokensAsync(string code, string redirectUri)
         {
             return SendTokenRequestAsync(new Dictionary<string, string>()
             {
@@ -187,15 +188,17 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// and parses the answer. This is the only place that posts to the token endpoint.
         /// </summary>
         /// <param name="fields">The form fields of the request, e.g. the grant type and the authorization code</param>
-        /// <returns>Returns the parsed answer if the request was successful and the answer contains an access token;
-        /// otherwise null (the reason is logged as an error)</returns>
-        protected virtual async Task<AbstractAuthorizationFlowAnswer> SendTokenRequestAsync(Dictionary<string, string> fields)
+        /// <returns>Returns a result that contains the parsed answer if the request was successful and
+        /// the answer contains an access token; otherwise it describes why the request failed
+        /// (the reason is also logged as an error)</returns>
+        protected virtual async Task<TokenRequestResult> SendTokenRequestAsync(Dictionary<string, string> fields)
         {
             if (ClientData == null)
             {
-                i5Debug.LogError("No client data supplied for the OpenID Connect Client.\n" +
-                    "Initialize this provider with an OpenID Connect Data file.", this);
-                return null;
+                string message = "No client data supplied for the OpenID Connect Client.\n" +
+                    "Initialize this provider with an OpenID Connect Data file.";
+                i5Debug.LogError(message, this);
+                return TokenRequestResult.Failed(TokenRequestErrorKind.MissingClientData, message);
             }
 
             if (string.IsNullOrEmpty(tokenEndpoint))
@@ -215,26 +218,61 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
             if (!response.Successful)
             {
                 i5Debug.LogError(response.ErrorMessage + ": " + response.Content, this);
-                return null;
+                if (response.Code == 0)
+                {
+                    return TokenRequestResult.Failed(TokenRequestErrorKind.NetworkError, response.ErrorMessage);
+                }
+
+                // the provider might have explained the error in the body (e.g. invalid_grant)
+                AbstractAuthorizationFlowAnswer errorAnswer = TryParseTokenResponse(response.Content);
+                if (errorAnswer != null && !string.IsNullOrEmpty(errorAnswer.error))
+                {
+                    return TokenRequestResult.Failed(TokenRequestErrorKind.ProviderError,
+                        "The token endpoint returned an error: " + errorAnswer.error + " " + errorAnswer.error_description,
+                        response.Code, errorAnswer.error, errorAnswer.error_description);
+                }
+                return TokenRequestResult.Failed(TokenRequestErrorKind.HttpError,
+                    response.ErrorMessage + ": " + response.Content, response.Code);
             }
 
-            AbstractAuthorizationFlowAnswer answer = ParseTokenResponse(response.Content);
+            AbstractAuthorizationFlowAnswer answer = TryParseTokenResponse(response.Content);
             if (answer == null)
             {
                 i5Debug.LogError("Could not parse the token response", this);
-                return null;
+                return TokenRequestResult.Failed(TokenRequestErrorKind.InvalidResponse,
+                    "Could not parse the token response", response.Code);
             }
             if (!string.IsNullOrEmpty(answer.error))
             {
                 i5Debug.LogError("The token endpoint returned an error: " + answer.error + " " + answer.error_description, this);
-                return null;
+                return TokenRequestResult.Failed(TokenRequestErrorKind.ProviderError,
+                    "The token endpoint returned an error: " + answer.error + " " + answer.error_description,
+                    response.Code, answer.error, answer.error_description);
             }
             if (string.IsNullOrEmpty(answer.access_token))
             {
                 i5Debug.LogError("The token response did not contain an access token", this);
+                return TokenRequestResult.Failed(TokenRequestErrorKind.MissingAccessToken,
+                    "The token response did not contain an access token", response.Code);
+            }
+            return TokenRequestResult.Succeeded(answer);
+        }
+
+        /// <summary>
+        /// Parses a token response without throwing
+        /// </summary>
+        /// <param name="json">The content of the answer</param>
+        /// <returns>Returns the parsed answer or null if the content could not be parsed</returns>
+        private AbstractAuthorizationFlowAnswer TryParseTokenResponse(string json)
+        {
+            try
+            {
+                return ParseTokenResponse(json);
+            }
+            catch (Exception)
+            {
                 return null;
             }
-            return answer;
         }
 
         /// <summary>

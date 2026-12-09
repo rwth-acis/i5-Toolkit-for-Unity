@@ -56,6 +56,15 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		event EventHandler<LoginCompletedEventArgs> LoginCompleted;
 
 		/// <summary>
+		/// Event which is raised if a login attempt failed, e.g. because the user cancelled the login or the token request failed.
+		/// Every login attempt ends in either <see cref="LoginCompleted"/> or this event.
+		/// For failures that are detected when the redirect is processed, the event is raised on the main thread;
+		/// for failures in <see cref="OpenLoginPageAsync"/> it is raised in the caller's context.
+		/// The error is also logged.
+		/// </summary>
+		event EventHandler<LoginFailedEventArgs> LoginFailed;
+
+		/// <summary>
 		/// Event which is raised once the logout was completed
 		/// </summary>
 		event EventHandler LogoutCompleted;

@@ -11,7 +11,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 {
     /// <summary>
     /// A hand-written provider that only implements the members that are required by the interface,
-    /// i.e. it relies on the default implementation of GetAuthorizationAnswerAsync
+    /// i.e. it relies on the default implementation of RequestTokensAsync
     /// </summary>
     public class TokenOnlyOidcProvider : IOidcProvider
     {
@@ -56,35 +56,36 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
         public Task<EndpointsData> InitializeEndpointsAsync()
         {
-            return Task.FromResult<EndpointsData>(null);
+            return Task.FromResult(new EndpointsData("https://auth", "https://token", "https://userinfo"));
         }
     }
 
     public class OidcProviderDefaultMethodTests
     {
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_DefaultImplementation_WrapsAccessToken()
+        public IEnumerator RequestTokensAsync_DefaultImplementation_WrapsAccessToken()
         {
             IOidcProvider provider = new TokenOnlyOidcProvider() { AccessTokenToReturn = "myAccessToken" };
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1/");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNotNull(task.Result);
-            Assert.AreEqual("myAccessToken", task.Result.access_token);
+            Assert.IsTrue(task.Result.Success);
+            Assert.AreEqual("myAccessToken", task.Result.Answer.access_token);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_DefaultImplementationEmptyToken_ReturnsNull()
+        public IEnumerator RequestTokensAsync_DefaultImplementationEmptyToken_ReturnsFailedResult()
         {
             IOidcProvider provider = new TokenOnlyOidcProvider() { AccessTokenToReturn = "" };
 
-            Task<AbstractAuthorizationFlowAnswer> task = provider.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1/");
+            Task<TokenRequestResult> task = provider.RequestTokensAsync("myCode", "http://127.0.0.1/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(TokenRequestErrorKind.Unknown, task.Result.ErrorKind);
         }
     }
 }

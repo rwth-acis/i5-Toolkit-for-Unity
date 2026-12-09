@@ -12,6 +12,9 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// </summary>
         bool ServerActive { get; }
 
+        /// <summary>
+        /// The URI where the server listens for the redirect
+        /// </summary>
         string ListeningUri { get; set; }
 
         /// <summary>
@@ -22,6 +25,9 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <summary>
         /// Starts the server
         /// </summary>
+        /// <remarks>Implementations should start listening synchronously and throw an exception
+        /// if the server cannot be started, e.g. because the port is already in use.
+        /// <see cref="ServerActive"/> must stay false in this case.</remarks>
         void StartServer();
 
         /// <summary>

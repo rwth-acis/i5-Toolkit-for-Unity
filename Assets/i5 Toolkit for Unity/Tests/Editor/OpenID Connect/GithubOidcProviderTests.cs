@@ -32,7 +32,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_NoClientData_ReturnsNull()
+        public IEnumerator RequestTokensAsync_NoClientData_ReturnsFailedResult()
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             ghoidc.RestConnector = A.Fake<IRestConnector>();
@@ -40,15 +40,17 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             LogAssert.Expect(LogType.Error,
                 new Regex(@"\w*No client data supplied for the OpenID Connect Client\w*"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = ghoidc.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = ghoidc.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.MissingClientData, task.Result.ErrorKind);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_WebResponseSuccess_ReturnsAnswer()
+        public IEnumerator RequestTokensAsync_WebResponseSuccess_ReturnsAnswer()
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             IRestConnector restConnector = A.Fake<IRestConnector>();
@@ -63,15 +65,16 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 .Returns(answer);
             ghoidc.JsonSerializer = serializer;
 
-            Task<AbstractAuthorizationFlowAnswer> task = ghoidc.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = ghoidc.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.AreEqual(answer.access_token, task.Result.access_token);
+            Assert.IsTrue(task.Result.Success);
+            Assert.AreEqual(answer.access_token, task.Result.Answer.access_token);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_WebResponseFailed_ReturnsNull()
+        public IEnumerator RequestTokensAsync_WebResponseFailed_ReturnsFailedResult()
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             IRestConnector restConnector = A.Fake<IRestConnector>();
@@ -84,15 +87,18 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             LogAssert.Expect(LogType.Error,
                 new Regex(@"\w*my error\w*"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = ghoidc.GetAuthorizationAnswerAsync("", "");
+            Task<TokenRequestResult> task = ghoidc.RequestTokensAsync("", "");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.HttpError, task.Result.ErrorKind);
+            Assert.AreEqual(400, task.Result.StatusCode);
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_ClientDataGiven_SendsCredentialsInBodyNotInUri()
+        public IEnumerator RequestTokensAsync_ClientDataGiven_SendsCredentialsInBodyNotInUri()
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             IRestConnector restConnector = A.Fake<IRestConnector>();
@@ -114,7 +120,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 .Returns(new GitHubAuthorizationFlowAnswer() { access_token = "myAccessToken" });
             ghoidc.JsonSerializer = serializer;
 
-            Task<AbstractAuthorizationFlowAnswer> task = ghoidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:1234/");
+            Task<TokenRequestResult> task = ghoidc.RequestTokensAsync("myCode", "http://127.0.0.1:1234/");
 
             yield return AsyncTest.WaitForTask(task);
 
@@ -128,7 +134,7 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator GetAuthorizationAnswerAsync_ErrorWithHttp200_ReturnsNull()
+        public IEnumerator RequestTokensAsync_ErrorWithHttp200_ReturnsProviderError()
         {
             GitHubOidcProvider ghoidc = new GitHubOidcProvider();
             IRestConnector restConnector = A.Fake<IRestConnector>();
@@ -147,11 +153,15 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 
             LogAssert.Expect(LogType.Error, new Regex(@"bad_verification_code"));
 
-            Task<AbstractAuthorizationFlowAnswer> task = ghoidc.GetAuthorizationAnswerAsync("myCode", "http://127.0.0.1:1234/");
+            Task<TokenRequestResult> task = ghoidc.RequestTokensAsync("myCode", "http://127.0.0.1:1234/");
 
             yield return AsyncTest.WaitForTask(task);
 
-            Assert.IsNull(task.Result);
+            Assert.IsFalse(task.Result.Success);
+            Assert.IsNull(task.Result.Answer);
+            Assert.AreEqual(TokenRequestErrorKind.ProviderError, task.Result.ErrorKind);
+            Assert.AreEqual("bad_verification_code", task.Result.Error);
+            Assert.AreEqual(200, task.Result.StatusCode);
         }
 
         [UnityTest]

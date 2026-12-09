@@ -54,23 +54,24 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
         /// <returns>Returns the access token if it could be retrieved; otherwise it returns an empty string</returns>
-        /// <remarks>Obsolete: implement <see cref="GetAuthorizationAnswerAsync(string, string)"/> instead,
-        /// which also delivers the ID token, refresh token and expiry time.
+        /// <remarks>Obsolete: implement <see cref="RequestTokensAsync(string, string)"/> instead,
+        /// which also delivers the ID token, refresh token and expiry time and the reason if the request fails.
         /// This method will be removed in a future major version.</remarks>
-        [Obsolete("Use GetAuthorizationAnswerAsync instead and read the access token from its answer. This method will be removed in a future major version.")]
+        [Obsolete("Use RequestTokensAsync instead and read the access token from the Answer of its result. This method will be removed in a future major version.")]
         Task<string> GetAccessTokenFromCodeAsync(string code, string redirectUri);
 
         /// <summary>
-        /// Gets the complete answer of the token endpoint (including e.g. ID token, refresh token and expiry time)
+        /// Requests the tokens (including e.g. ID token, refresh token and expiry time) at the token endpoint
         /// based on a previously retrieved authorization code
         /// </summary>
         /// <param name="code">The authorization code</param>
         /// <param name="redirectUri">The redirect URI which was used during the login</param>
-        /// <returns>Returns the authorization answer if it could be retrieved; otherwise null</returns>
+        /// <returns>Returns a result that contains the authorization answer if the request was successful;
+        /// otherwise it describes why the request failed</returns>
         /// <remarks>This is the default implementation for providers that only implement
         /// <see cref="GetAccessTokenFromCodeAsync(string, string)"/>:
-        /// it returns an answer that only contains the access token, or null if no token was retrieved.</remarks>
-        async Task<AbstractAuthorizationFlowAnswer> GetAuthorizationAnswerAsync(string code, string redirectUri)
+        /// it returns an answer that only contains the access token, or a failed result if no token was retrieved.</remarks>
+        async Task<TokenRequestResult> RequestTokensAsync(string code, string redirectUri)
         {
             // fallback for existing providers that only implement the obsolete method
 #pragma warning disable CS0618
@@ -78,9 +79,9 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 #pragma warning restore CS0618
             if (string.IsNullOrEmpty(accessToken))
             {
-                return null;
+                return TokenRequestResult.Failed(TokenRequestErrorKind.Unknown, "The provider did not return an access token");
             }
-            return new AbstractAuthorizationFlowAnswer() { access_token = accessToken };
+            return TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = accessToken });
         }
 
         /// <summary>

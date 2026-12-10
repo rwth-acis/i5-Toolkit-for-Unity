@@ -22,7 +22,10 @@ namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
             googleOidc.RedirectURI = "https://www.google.com";
 #endif
 
-            googleOidc.ServerListener.ListeningUri = "http://127.0.0.1:52229/";
+#if UNITY_EDITOR || UNITY_STANDALONE
+            // Google requires a fixed port for the loopback redirect
+            googleOidc.RedirectReceiver = new LoopbackRedirectReceiver { ListeningUri = "http://127.0.0.1:52229/" };
+#endif
 
             // GitHub only allows one redirect URI per client in its client registration
             // therefore, you need to create multiple ones if you need deep linking and the server redirect

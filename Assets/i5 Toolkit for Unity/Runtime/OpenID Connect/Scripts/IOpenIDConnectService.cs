@@ -1,6 +1,6 @@
-﻿using i5.Toolkit.Core.DeepLinkAPI;
-using i5.Toolkit.Core.ServiceCore;
+﻿using i5.Toolkit.Core.ServiceCore;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace i5.Toolkit.Core.OpenIDConnectClient
@@ -21,11 +21,6 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		OidcTokens Tokens { get; }
 
 		/// <summary>
-		/// The deep linking service that is used to receive the redirect of native apps
-		/// </summary>
-		IDeepLinkingService DeepLinker { get; set; }
-
-		/// <summary>
 		/// Is true if the user of the application is currently logged in
 		/// </summary>
 		bool IsLoggedIn { get; }
@@ -36,7 +31,8 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		IOidcProvider OidcProvider { get; set; }
 
 		/// <summary>
-		/// The URI which should be shown to the user after the login
+		/// The redirect URI of the app; must match the registered URI scheme on deep link platforms,
+		/// optional page that is shown after the login on Editor and standalone platforms
 		/// </summary>
 		string RedirectURI { get; set; }
 
@@ -46,20 +42,25 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		string[] Scopes { get; set; }
 
 		/// <summary>
-		/// A server listener implementation that listens for the redirect
+		/// The receiver that waits for the redirect of the provider
 		/// </summary>
-		IRedirectServerListener ServerListener { get; set; }
+		IRedirectReceiver RedirectReceiver { get; set; }
 
 		/// <summary>
-		/// Event which is raised once the login was successfully completed
+		/// If set, a login attempt that is not completed within this time ends with <see cref="LoginFailureReason.Timeout"/>
+		/// </summary>
+		TimeSpan? LoginTimeout { get; set; }
+
+		/// <summary>
+		/// Event which is raised once the login was successfully completed;
+		/// it is raised on the main thread before the task of <see cref="LoginAsync"/> completes
 		/// </summary>
 		event EventHandler<LoginCompletedEventArgs> LoginCompleted;
 
 		/// <summary>
 		/// Event which is raised if a login attempt failed, e.g. because the user cancelled the login or the token request failed.
 		/// Every login attempt ends in either <see cref="LoginCompleted"/> or this event.
-		/// For failures that are detected when the redirect is processed, the event is raised on the main thread;
-		/// for failures in <see cref="OpenLoginPageAsync"/> it is raised in the caller's context.
+		/// It is raised on the main thread before the task of <see cref="LoginAsync"/> completes.
 		/// The error is also logged.
 		/// </summary>
 		event EventHandler<LoginFailedEventArgs> LoginFailed;
@@ -87,12 +88,6 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		Task<IUserInfo> GetUserDataAsync();
 
 		/// <summary>
-		/// Handles the activation by deep links
-		/// </summary>
-		/// <param name="deepLinkArgs">The parameters of the deep link activation</param>
-		void HandleActivation(DeepLinkArgs deepLinkArgs);
-
-		/// <summary>
 		/// Initialization which is called by the service manager once the service is registered
 		/// </summary>
 		/// <param name="owner">The service manager that owns this service</param>
@@ -110,15 +105,21 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		void Logout();
 
 		/// <summary>
-		/// Opens a login page in the system's default browser so that the user can log in
+		/// Runs a whole login attempt: opens the login page in the system's default browser,
+		/// waits for the redirect and requests the tokens.
+		/// Never throws; every call ends in exactly one result which is also raised as
+		/// <see cref="LoginCompleted"/> or <see cref="LoginFailed"/>.
+		/// Cancellation (token, <see cref="CancelLogin"/>, a new attempt) ends with <see cref="LoginFailureReason.Cancelled"/>,
+		/// an elapsed <see cref="LoginTimeout"/> with <see cref="LoginFailureReason.Timeout"/>.
 		/// </summary>
-		Task OpenLoginPageAsync();
+		/// <param name="cancellationToken">Token to cancel the login attempt</param>
+		/// <returns>Returns the result of the login attempt</returns>
+		Task<LoginResult> LoginAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Called by the server listener once a redirect was received
+		/// Cancels the pending login attempt, if there is one
 		/// </summary>
-		/// <param name="sender">The sender of the event</param>
-		/// <param name="e">The arguments of the redirect event</param>
-		void ServerListener_RedirectReceived(object sender, RedirectReceivedEventArgs e);
+		void CancelLogin();
+
 	}
 }

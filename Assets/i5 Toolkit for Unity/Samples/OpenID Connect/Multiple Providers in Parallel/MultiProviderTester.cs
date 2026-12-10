@@ -1,29 +1,18 @@
 ﻿using i5.Toolkit.Core.OpenIDConnectClient;
 using i5.Toolkit.Core.ServiceCore;
 using i5.Toolkit.Core.Utilities;
-using System;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
 {
     public class MultiProviderTester : MonoBehaviour
     {
-        private bool isSubscribedToLearningLayers;
-        private bool isSubscribedToGitHub;
-
         private async void Update()
         {
             if (Input.GetKeyDown(KeyCode.F1))
             {
                 // learning layers login
-                // only subscribe to the event if it was not yet done before, e.g. in a failed login attempt
-                if (!isSubscribedToLearningLayers)
-                {
-                    ServiceManager.GetService<LearningLayersOidcService>().LoginCompleted += MultiProviderTester_LearningLayersLoginCompleted;
-                    isSubscribedToLearningLayers = true;
-                }
-                await ServiceManager.GetService<LearningLayersOidcService>().OpenLoginPageAsync();
+                await LogInAsync(ServiceManager.GetService<LearningLayersOidcService>(), "Learning Layers");
             }
             else if (Input.GetKeyDown(KeyCode.F2))
             {
@@ -40,13 +29,7 @@ namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
             else if (Input.GetKeyDown(KeyCode.F3))
             {
                 // github login
-                // only subscribe to the event if it was not yet done before, e.g. in a failed login attempt
-                if (!isSubscribedToGitHub)
-                {
-                    ServiceManager.GetService<GitHubOidcService>().LoginCompleted += MultiProviderTester_GitHubLoginCompleted;
-                    isSubscribedToGitHub = true;
-                }
-                await ServiceManager.GetService<GitHubOidcService>().OpenLoginPageAsync();
+                await LogInAsync(ServiceManager.GetService<GitHubOidcService>(), "GitHub");
             }
             else if (Input.GetKeyDown(KeyCode.F4))
             {
@@ -62,28 +45,17 @@ namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
             }
         }
 
-        private async void MultiProviderTester_LearningLayersLoginCompleted(object sender, LoginCompletedEventArgs e)
+        private async System.Threading.Tasks.Task LogInAsync(IOpenIDConnectService service, string providerName)
         {
-            i5Debug.Log("Login completed", this);
-            LearningLayersOidcService lloidcService = ServiceManager.GetService<LearningLayersOidcService>();
-            i5Debug.Log(lloidcService.AccessToken, this);
-            lloidcService.LoginCompleted -= MultiProviderTester_LearningLayersLoginCompleted;
-            isSubscribedToLearningLayers = false;
+            LoginResult result = await service.LoginAsync();
+            if (!result.Success)
+            {
+                i5Debug.Log("Login at " + providerName + " failed (" + result.Failure.Reason + "): " + result.Failure.Message, this);
+                return;
+            }
 
-            IUserInfo userInfo = await lloidcService.GetUserDataAsync();
-            i5Debug.Log("Currently logged in user: " + userInfo.FullName
-                + " (username: " + userInfo.Username + ") with the mail address " + userInfo.Email, this);
-        }
-
-        private async void MultiProviderTester_GitHubLoginCompleted(object sender, LoginCompletedEventArgs e)
-        {
-            i5Debug.Log("Login completed", this);
-            GitHubOidcService ghoidcService = ServiceManager.GetService<GitHubOidcService>();
-            i5Debug.Log(ghoidcService.AccessToken, this);
-            ghoidcService.LoginCompleted -= MultiProviderTester_GitHubLoginCompleted;
-            isSubscribedToGitHub = false;
-
-            IUserInfo userInfo = await ghoidcService.GetUserDataAsync();
+            i5Debug.Log("Login at " + providerName + " completed", this);
+            IUserInfo userInfo = await service.GetUserDataAsync();
             i5Debug.Log("Currently logged in user: " + userInfo.FullName
                 + " (username: " + userInfo.Username + ") with the mail address " + userInfo.Email, this);
         }

@@ -144,9 +144,14 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
                         return;
                     }
                     int query = link.IndexOf('?');
-                    Dictionary<string, string> parameters = query < 0
-                        ? new Dictionary<string, string>()
-                        : UriUtils.ParseQueryString(link.Substring(query));
+                    string queryPart = query < 0 ? "" : link.Substring(query);
+                    // a fragment is not part of the query
+                    int fragment = queryPart.IndexOf('#');
+                    if (fragment >= 0)
+                    {
+                        queryPart = queryPart.Substring(0, fragment);
+                    }
+                    Dictionary<string, string> parameters = UriUtils.ParseQueryString(queryPart);
                     if (completion.TrySetResult(new RedirectReceivedEventArgs(parameters, RedirectUri)))
                     {
                         Dispose();

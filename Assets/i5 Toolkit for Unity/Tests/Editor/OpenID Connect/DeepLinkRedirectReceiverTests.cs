@@ -120,6 +120,21 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [Test]
+        public async Task Wait_MatchingLinkWithFragment_FragmentNotPartOfLastValue()
+        {
+            using (IRedirectSession session = receiver.StartReceiving("i5:/"))
+            {
+                Task<RedirectReceivedEventArgs> task = session.WaitForRedirectAsync(CancellationToken.None);
+
+                RaiseLink("i5:/?state=s&code=4%2F0A#_=_");
+
+                RedirectReceivedEventArgs args = await task;
+                Assert.AreEqual("4/0A", args.RedirectParameters["code"]);
+                Assert.AreEqual("s", args.RedirectParameters["state"]);
+            }
+        }
+
+        [Test]
         public async Task Wait_MatchingLinkWithoutQuery_CompletesWithEmptyParameters()
         {
             using (IRedirectSession session = receiver.StartReceiving("i5:/"))

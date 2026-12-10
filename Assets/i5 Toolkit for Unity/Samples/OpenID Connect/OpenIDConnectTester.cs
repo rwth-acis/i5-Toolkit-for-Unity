@@ -8,11 +8,12 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
     {
         private OpenIDConnectService oidc;
 
-        // Start instead of OnEnable: the bootstrapper registers the service in its own Start method
-        private void Start()
+        // the bootstrapper registers the service in its own Start method; the order of the Start methods is undefined
+        // therefore, subscribe as soon as the service exists
+        private void SubscribeIfPossible()
         {
             // the events are state-change notifications: they are raised for every login, even if nobody awaits it
-            if (ServiceManager.ServiceExists<OpenIDConnectService>())
+            if (oidc == null && ServiceManager.ServiceExists<OpenIDConnectService>())
             {
                 oidc = ServiceManager.GetService<OpenIDConnectService>();
                 oidc.LoginCompleted += OnLoginCompleted;
@@ -31,6 +32,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
         // Update is called once per frame
         private async void Update()
         {
+            SubscribeIfPossible();
             if (Input.GetKeyDown(KeyCode.F5))
             {
                 OpenIDConnectService service = ServiceManager.GetService<OpenIDConnectService>();

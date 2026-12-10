@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 namespace i5.Toolkit.Core.Utilities
 {
@@ -31,6 +30,11 @@ namespace i5.Toolkit.Core.Utilities
             return resultUri;
         }
 
+        /// <summary>
+        /// Extracts the fragment parameters of a given uri (the part after the first '#') and returns them
+        /// </summary>
+        /// <param name="uri">The uri which contains the fragment</param>
+        /// <returns>Returns the decoded fragment parameters of the uri; never null</returns>
         public static Dictionary<string, string> GetUriFragments(Uri uri)
         {
             return GetUriParams(uri, '#');
@@ -40,46 +44,93 @@ namespace i5.Toolkit.Core.Utilities
         /// Extracts the parameters of a given uri and returns them
         /// </summary>
         /// <param name="uri">The uri which contains the parameters</param>
-        /// <returns>Returns the parameters of the uri</returns>
+        /// <returns>Returns the decoded parameters of the uri; never null</returns>
         public static Dictionary<string, string> GetUriParameters(Uri uri)
         {
             return GetUriParams(uri, '?');
         }
 
-        private static Dictionary<string, string> GetUriParams(Uri uri, char separator)
+        /// <summary>
+        /// Parses a query string of the form key=value&amp;key2=value2 into a dictionary.
+        /// Keys and values are split at the first '=', %xx sequences and '+' are decoded,
+        /// empty values are kept, empty segments are skipped and the first occurrence of a duplicate key wins.
+        /// </summary>
+        /// <param name="query">The query string; a leading '?' or '#' is optional</param>
+        /// <returns>Returns the decoded parameters; never null</returns>
+        public static Dictionary<string, string> ParseQueryString(string query)
         {
-            string[] parts = uri.ToString().Split(separator);
-            if (parts.Length < 2)
-            {
-                // return an empty dictionary since the uri apparently does not have parameters
-                return new Dictionary<string, string>();
-            }
-            else if (parts.Length > 2)
-            {
-                Debug.LogError("Unexpected amount of parts of the uri. The uri seems to contain multiple '" + separator + "'");
-                return null;
-            }
-
-            // if the uri has two parts: we have the front part, e.g. http://www.google.de
-            // and the back part, e.g. param=example&number=1
-
-            string[] parameterArray = parts[1].Split('&');
             Dictionary<string, string> parameters = new Dictionary<string, string>();
-
-            for (int i = 0; i < parameterArray.Length; i++)
+            if (string.IsNullOrEmpty(query))
             {
-                string[] splittedParameter = parameterArray[i].Split('=');
-                if (splittedParameter.Length != 2)
+                return parameters;
+            }
+
+            if (query[0] == '?' || query[0] == '#')
+            {
+                query = query.Substring(1);
+            }
+
+            string[] segments = query.Split('&');
+            for (int i = 0; i < segments.Length; i++)
+            {
+                string segment = segments[i];
+                if (segment.Length == 0)
                 {
-                    Debug.LogWarning("Parameter could not be resolved into key and value: " + parameterArray[i]);
                     continue;
                 }
 
-                parameters.Add(splittedParameter[0], splittedParameter[1]);
+                string key;
+                string value;
+                int equalsIndex = segment.IndexOf('=');
+                if (equalsIndex < 0)
+                {
+                    key = segment;
+                    value = "";
+                }
+                else
+                {
+                    key = segment.Substring(0, equalsIndex);
+                    value = segment.Substring(equalsIndex + 1);
+                }
+
+                key = DecodeComponent(key);
+                value = DecodeComponent(value);
+                if (!parameters.ContainsKey(key))
+                {
+                    parameters.Add(key, value);
+                }
             }
 
             return parameters;
+        }
 
+        private static string DecodeComponent(string component)
+        {
+            // malformed % sequences are kept as they are by UnescapeDataString
+            return Uri.UnescapeDataString(component.Replace('+', ' '));
+        }
+
+        private static Dictionary<string, string> GetUriParams(Uri uri, char separator)
+        {
+            string uriString = uri.OriginalString;
+            int start = uriString.IndexOf(separator);
+            if (start < 0)
+            {
+                return new Dictionary<string, string>();
+            }
+
+            string part = uriString.Substring(start + 1);
+            if (separator == '?')
+            {
+                // the query ends at the fragment
+                int fragmentStart = part.IndexOf('#');
+                if (fragmentStart >= 0)
+                {
+                    part = part.Substring(0, fragmentStart);
+                }
+            }
+
+            return ParseQueryString(part);
         }
 
         public static string WordArrayToSpaceEscapedString(string[] array)

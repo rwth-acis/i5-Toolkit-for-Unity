@@ -1,18 +1,12 @@
-﻿using AOT;
-using i5.Toolkit.Core.DeepLinkAPI;
+﻿using i5.Toolkit.Core.DeepLinkAPI;
 using i5.Toolkit.Core.ServiceCore;
 using i5.Toolkit.Core.Utilities;
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Scripting;
-
-#if ENABLE_WINMD_SUPPORT && UNITY_WSA
-using Windows.ApplicationModel.Activation;
-#endif
 
 namespace i5.Toolkit.Core.OpenIDConnectClient
 {

@@ -171,7 +171,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// This method never throws: every call ends in exactly one result, which is also raised as
 		/// <see cref="LoginCompleted"/> or <see cref="LoginFailed"/> before the task completes.
 		/// If the token is cancelled, <see cref="CancelLogin"/> is called, <see cref="Cleanup"/> is called or a new attempt
-		/// is started, the result is a failure with <see cref="LoginFailureReason.Cancelled"/>;
+		/// is started while the attempt waits for the redirect (or before it), the result is a failure with <see cref="LoginFailureReason.Cancelled"/>;
 		/// if <see cref="LoginTimeout"/> elapses, it is <see cref="LoginFailureReason.Timeout"/>.
 		/// Starting a new attempt cancels a pending one.
 		/// The task continues on the main thread.

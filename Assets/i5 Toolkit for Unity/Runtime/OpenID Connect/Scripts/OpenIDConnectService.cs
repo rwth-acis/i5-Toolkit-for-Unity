@@ -515,7 +515,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 			Tokens = string.IsNullOrEmpty(accessToken) ? null : new OidcTokens(accessToken);
 			if (Tokens != null)
 			{
-				LoginCompleted?.Invoke(this, new LoginCompletedEventArgs(Tokens));
+				Raise(LoginCompleted, new LoginCompletedEventArgs(Tokens));
 			}
 			else
 			{

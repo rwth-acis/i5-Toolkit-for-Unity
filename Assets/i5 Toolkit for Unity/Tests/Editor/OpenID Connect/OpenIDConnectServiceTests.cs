@@ -1148,6 +1148,22 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [Test]
+        public void LoginWithAccessToken_HandlerThrows_ExceptionLoggedAndOtherHandlersCalled()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.LoginCompleted += delegate { throw new InvalidOperationException("subscriber failed"); };
+            LoginCompletedEventArgs receivedArgs = null;
+            oidc.LoginCompleted += (sender, args) => receivedArgs = args;
+
+            LogAssert.Expect(LogType.Error, new Regex(@"subscriber failed"));
+
+            Assert.DoesNotThrow(() => oidc.LoginWithAccessToken("abcd"));
+
+            Assert.IsTrue(oidc.IsLoggedIn);
+            Assert.IsNotNull(receivedArgs);
+        }
+
+        [Test]
         public void Logout_EventSubscribed_EventRaised()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();

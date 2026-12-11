@@ -173,8 +173,9 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		/// This method never throws: every call ends in exactly one result, which is also raised as
 		/// <see cref="LoginCompleted"/> or <see cref="LoginFailed"/> before the task completes.
 		/// If the token is cancelled, <see cref="CancelLogin"/> is called, <see cref="Cleanup"/> is called or a new attempt
-		/// is started while the attempt waits for the redirect (or before it), the result is a failure with <see cref="LoginFailureReason.Cancelled"/>;
+		/// is started before the attempt completes, the result is a failure with <see cref="LoginFailureReason.Cancelled"/>;
 		/// if <see cref="LoginTimeout"/> elapses, it is <see cref="LoginFailureReason.Timeout"/>.
+		/// This also applies during the token request: tokens that arrive after the cancellation are discarded.
 		/// Starting a new attempt cancels a pending one.
 		/// The task continues on the main thread.
 		/// </summary>
@@ -323,7 +324,14 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 						"An exception occurred while waiting for the login redirect: " + e.Message, exception: e);
 				}
 
-				return await ProcessRedirectAsync(args);
+				LoginResult result = await ProcessRedirectAsync(args);
+				// a cancellation during the token exchange discards the tokens: the caller (or a newer attempt,
+				// or Cleanup) has moved on, so this attempt must not log the user in any more
+				if (result.Success && token.IsCancellationRequested)
+				{
+					return CancelledResult(attempt);
+				}
+				return result;
 			}
 		}
 

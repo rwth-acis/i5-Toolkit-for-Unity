@@ -371,6 +371,101 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.AreEqual(1, failures.Count);
         }
 
+        [UnityTest]
+        public IEnumerator CancelLogin_DuringTokenExchange_ResultCancelledAndNotLoggedIn()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+            int completed = 0;
+            oidc.LoginCompleted += delegate { completed++; };
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(task.IsCompleted, "The token exchange should still be running.");
+            oidc.CancelLogin();
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            Assert.AreEqual(1, failures.Count);
+            Assert.AreEqual(0, completed);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_SecondAttemptDuringTokenExchangeOfFirst_FirstDoesNotLogIn()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
+            int completed = 0;
+            oidc.LoginCompleted += delegate { completed++; };
+
+            Task<LoginResult> first = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(first.IsCompleted, "The token exchange should still be running.");
+            // the second attempt waits for its redirect
+            receiver.Redirect = null;
+            Task<LoginResult> second = oidc.LoginAsync();
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(first);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, first.Result.Failure.Reason);
+            Assert.AreEqual(0, completed);
+            Assert.IsFalse(oidc.IsLoggedIn);
+
+            oidc.CancelLogin();
+            yield return AsyncTest.WaitForTask(second);
+        }
+
+        [UnityTest]
+        public IEnumerator Cleanup_DuringTokenExchange_NotLoggedInAfterwards()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            oidc.Cleanup();
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_TimeoutDuringTokenExchange_ResultTimeout()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+            oidc.LoginTimeout = TimeSpan.FromMilliseconds(50);
+
+            LogAssert.Expect(LogType.Error, new Regex(@"not completed within"));
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 0.2f)
+            {
+                yield return null;
+            }
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Timeout, task.Result.Failure.Reason);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
         [Test]
         public void CancelLogin_NothingPending_NoEvent()
         {
@@ -1088,6 +1183,18 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 .Returns(Task.FromResult(answer != null
                     ? TokenRequestResult.Succeeded(answer)
                     : TokenRequestResult.Failed(TokenRequestErrorKind.Unknown, "no answer")));
+            return oidcProvider;
+        }
+
+        /// <summary>
+        /// Creates a code flow provider whose token request only completes when the test completes the given source
+        /// </summary>
+        private IOidcProvider CreateBlockingCodeFlowProvider(TaskCompletionSource<TokenRequestResult> exchange)
+        {
+            IOidcProvider oidcProvider = CreateProviderFake();
+            A.CallTo(() => oidcProvider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).Returns("myCode");
+            A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
+            A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored)).Returns(exchange.Task);
             return oidcProvider;
         }
 

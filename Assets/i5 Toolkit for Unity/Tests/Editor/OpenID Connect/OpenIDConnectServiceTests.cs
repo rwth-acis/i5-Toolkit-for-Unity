@@ -406,6 +406,26 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
+        public IEnumerator LoginAsync_TimeoutClearedWhileWaiting_ResultTimeout()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            oidc.RedirectReceiver = new FakeRedirectReceiver { Redirect = null };
+            oidc.LoginTimeout = TimeSpan.FromMilliseconds(200);
+
+            LogAssert.Expect(LogType.Error, new Regex(@"not completed within 0[.,]2 seconds"));
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(task.IsCompleted);
+            // the attempt keeps the timeout it was started with
+            oidc.LoginTimeout = null;
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Timeout, task.Result.Failure.Reason);
+        }
+
+        [UnityTest]
         public IEnumerator LoginAsync_TimeoutNotElapsed_Succeeds()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();

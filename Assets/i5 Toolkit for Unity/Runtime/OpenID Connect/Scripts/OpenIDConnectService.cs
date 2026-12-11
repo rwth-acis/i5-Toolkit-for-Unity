@@ -83,6 +83,8 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 		{
 			public CancellationTokenSource Cts = new CancellationTokenSource();
 			public CancellationTokenSource TimeoutCts;
+			// the timeout this attempt was started with; LoginTimeout may change while it waits
+			public TimeSpan? Timeout;
 			public CancellationTokenSource LinkedCts;
 			public LoginFailureReason CancelReason = LoginFailureReason.Cancelled;
 			public string CancelMessage = "The login was cancelled.";
@@ -189,9 +191,10 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 				pendingLogin?.Cancel(LoginFailureReason.Cancelled, "The login was replaced by a new login attempt.");
 				attempt = new PendingLogin();
 				pendingLogin = attempt;
-				if (LoginTimeout.HasValue)
+				attempt.Timeout = LoginTimeout;
+				if (attempt.Timeout.HasValue)
 				{
-					attempt.TimeoutCts = new CancellationTokenSource(LoginTimeout.Value);
+					attempt.TimeoutCts = new CancellationTokenSource(attempt.Timeout.Value);
 					attempt.LinkedCts = CancellationTokenSource.CreateLinkedTokenSource(
 						cancellationToken, attempt.Cts.Token, attempt.TimeoutCts.Token);
 				}
@@ -334,7 +337,7 @@ namespace i5.Toolkit.Core.OpenIDConnectClient
 			if (!attempt.Cts.IsCancellationRequested && attempt.TimeoutCts != null && attempt.TimeoutCts.IsCancellationRequested)
 			{
 				return Fail(LoginFailureReason.Timeout,
-					"The login was not completed within " + LoginTimeout.Value.TotalSeconds + " seconds.");
+					"The login was not completed within " + attempt.Timeout.Value.TotalSeconds + " seconds.");
 			}
 			if (attempt.Cts.IsCancellationRequested)
 			{

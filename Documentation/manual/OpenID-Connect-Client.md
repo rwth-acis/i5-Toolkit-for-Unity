@@ -140,7 +140,7 @@ ServiceManager.GetService<OpenIDConnectService>().RedirectReceiver =
 
 In native app builds, the redirect URI is essential.
 Set it to a custom URI scheme, e.g. `i5:/`.
-You can use either an empty path, so `i5:/` or a path such as `i5:/login`.
+The path is up to you: it can be empty (`i5:/`) or any path, e.g. `i5:/login` or `myapp:/auth/callback`.
 The redirect URI must exactly match the scheme and path that you registered in the player settings and at the provider:
 the service only accepts deep links that match the configured <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.RedirectURI> (scheme and path, ignoring case and slashes) and ignores all other links.
 

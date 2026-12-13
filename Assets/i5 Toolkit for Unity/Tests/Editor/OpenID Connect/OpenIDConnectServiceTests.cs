@@ -1,6 +1,8 @@
 ﻿using FakeItEasy;
 using i5.Toolkit.Core.Editor.TestHelpers;
+using i5.Toolkit.Core.Experimental.UnityAdapters;
 using i5.Toolkit.Core.OpenIDConnectClient;
+using i5.Toolkit.Core.ServiceCore;
 using i5.Toolkit.Core.TestHelpers;
 using NUnit.Framework;
 using System;
@@ -16,6 +18,9 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
 {
     public class OpenIDConnectServiceTests
     {
+        // result of the last login that was run by Login/ReceiveRedirect
+        private LoginResult lastResult;
+
         /// <summary>
         /// Resets the scene to the standard test scene before executed each test
         /// </summary>
@@ -23,46 +28,30 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         public void ResetScene()
         {
             EditModeTestUtilities.ResetScene();
+            lastResult = null;
         }
 
         [Test]
-        public void ServerListener_DefaultNotNull()
+        public void RedirectReceiver_DefaultNotNull()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            Assert.NotNull(oidc.ServerListener);
+            Assert.NotNull(oidc.RedirectReceiver);
+#if UNITY_EDITOR || UNITY_STANDALONE
+            Assert.IsInstanceOf<LoopbackRedirectReceiver>(oidc.RedirectReceiver);
+#endif
         }
 
         [Test]
-        public void Cleanup_ServerRunning_StopsServer()
+        public void LoginTimeout_Default_Null()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            A.CallTo(() => serverListener.ServerActive).Returns(true);
-            oidc.ServerListener = serverListener;
-
-            oidc.Cleanup();
-
-            A.CallTo(() => serverListener.StopServerImmediately()).MustHaveHappened();
-        }
-
-        [Test]
-        public void Cleanup_ServerNotRunning_ServerNotStopped()
-        {
-            OpenIDConnectService oidc = new OpenIDConnectService();
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            A.CallTo(() => serverListener.ServerActive).Returns(false);
-            oidc.ServerListener = serverListener;
-
-            oidc.Cleanup();
-
-            A.CallTo(() => serverListener.StopServerImmediately()).MustNotHaveHappened();
+            Assert.IsNull(oidc.LoginTimeout);
         }
 
         [Test]
         public void Cleanup_LoggedOut_DoesNotRaiseLogoutEvent()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            oidc.ServerListener = A.Fake<IRedirectServerListener>();
 
             int eventCalls = 0;
             oidc.LogoutCompleted += delegate
@@ -79,7 +68,6 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         public void Cleanup_LoggedIn_RaisesLogoutEvent()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            oidc.ServerListener = A.Fake<IRedirectServerListener>();
             oidc.LoginWithAccessToken("abcd");
 
             int eventCalls = 0;
@@ -94,232 +82,646 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_OpensLoginPageWithHttpRedirect()
+        public IEnumerator LoginAsync_OpensLoginPageWithRedirectUriOfSession()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            IOidcProvider provider = CreateProviderFake();
+            IOidcProvider provider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
             oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            A.CallTo(() => server.GenerateListeningUri(A<string>.Ignored))
-                .ReturnsLazily((string schema) => schema + "://127.0.0.1:1234");
-            server.ListeningUri = "http://127.0.0.1:1234";
-            oidc.ServerListener = server;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver { RedirectUri = "http://127.0.0.1:1234" };
+            oidc.RedirectReceiver = receiver;
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return ReceiveRedirect(oidc, receiver);
 
             A.CallTo(() => provider.OpenLoginPage(A<string[]>.Ignored, A<string>.That.IsEqualTo("http://127.0.0.1:1234")))
                 .MustHaveHappened();
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_NoRedirectUriGiven_UsesDefaultPage()
+        public IEnumerator LoginAsync_RedirectUriSet_PassedToReceiver()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            IOidcProvider provider = CreateProviderFake();
-            oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = server;
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            oidc.RedirectURI = "i5:/";
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
-            Task task = oidc.OpenLoginPageAsync();
+            yield return ReceiveRedirect(oidc, receiver);
 
-            yield return AsyncTest.WaitForTask(task);
-
-            Assert.IsFalse(server.ResponseString.Contains("<meta http-equiv=\"Refresh\""));
+            Assert.AreEqual("i5:/", receiver.ReceivedAppRedirectUri);
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginpageAsync_RedirectUriGiven_RedirectUriInResponseString()
+        public IEnumerator LoginAsync_TokenRequestUsesRedirectUriOfRedirect()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            IOidcProvider provider = CreateProviderFake();
+            IOidcProvider provider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
             oidc.OidcProvider = provider;
-            oidc.RedirectURI = "http://test.com";
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = server;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
-            Task task = oidc.OpenLoginPageAsync();
+            yield return ReceiveRedirect(oidc, receiver,
+                new RedirectReceivedEventArgs(new Dictionary<string, string>(), "http://127.0.0.1:4321/"));
 
-            yield return AsyncTest.WaitForTask(task);
-
-            Debug.Log("Resp: " + server.ResponseString);
-            Assert.IsTrue(server.ResponseString.Contains("<meta http-equiv=\"Refresh\" content=\"0; url = http://test.com\" />"));
+            A.CallTo(() => provider.RequestTokensAsync("myCode", "http://127.0.0.1:4321/")).MustHaveHappenedOnceExactly();
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_Called_ServerStarted()
-        {
-            OpenIDConnectService oidc = new OpenIDConnectService();
-            IOidcProvider provider = CreateProviderFake();
-            oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = server;
-
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
-
-            A.CallTo(() => server.StartServer()).MustHaveHappened();
-        }
-
-        [UnityTest]
-        public IEnumerator OpenLoginPageAsync_OidcProviderNull_LoginFailedConfigurationError()
+        public IEnumerator LoginAsync_OidcProviderNull_LoginFailedConfigurationError()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             oidc.OidcProvider = null;
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"\w*OIDC provider is not set\w*"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.ConfigurationError, failures[0].Reason);
+            Assert.IsFalse(lastResult.Success);
+            Assert.AreSame(failures[0], lastResult.Failure);
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_ServerListenerNull_LoginFailedConfigurationError()
+        public IEnumerator LoginAsync_ReceiverNull_LoginFailedConfigurationError()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             oidc.OidcProvider = CreateProviderFake();
-            oidc.ServerListener = null;
+            oidc.RedirectReceiver = null;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
-            LogAssert.Expect(LogType.Error, new Regex(@"\w*Redirect server listener is not set\w*"));
+            LogAssert.Expect(LogType.Error, new Regex(@"No redirect receiver is available"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.ConfigurationError, failures[0].Reason);
+            Assert.AreSame(failures[0], lastResult.Failure);
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_EndpointsEmpty_LoginFailedAndServerNotStarted()
+        public IEnumerator LoginAsync_EndpointsEmpty_LoginFailedAndReceiverNotStarted()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider provider = A.Fake<IOidcProvider>();
             A.CallTo(() => provider.InitializeEndpointsAsync())
                 .Returns(Task.FromResult(new EndpointsData("", "", "")));
             oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = server;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"endpoints of the OpenID Connect provider could not be fetched"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.EndpointsUnavailable, failures[0].Reason);
-            A.CallTo(() => server.StartServer()).MustNotHaveHappened();
+            Assert.AreEqual(0, receiver.StartCalls);
             A.CallTo(() => provider.OpenLoginPage(A<string[]>.Ignored, A<string>.Ignored)).MustNotHaveHappened();
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_EndpointsNull_LoginFailedEndpointsUnavailable()
+        public IEnumerator LoginAsync_EndpointsNull_LoginFailedEndpointsUnavailable()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider provider = A.Fake<IOidcProvider>();
             A.CallTo(() => provider.InitializeEndpointsAsync()).Returns(Task.FromResult<EndpointsData>(null));
             oidc.OidcProvider = provider;
-            oidc.ServerListener = A.Fake<IRedirectServerListener>();
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"endpoints of the OpenID Connect provider could not be fetched"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.EndpointsUnavailable, failures[0].Reason);
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_EndpointsThrow_LoginFailedWithException()
+        public IEnumerator LoginAsync_EndpointsThrow_LoginFailedWithException()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider provider = A.Fake<IOidcProvider>();
             InvalidOperationException exception = new InvalidOperationException("simulated discovery error");
             A.CallTo(() => provider.InitializeEndpointsAsync()).Throws(exception);
             oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = server;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"simulated discovery error"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.EndpointsUnavailable, failures[0].Reason);
             Assert.AreSame(exception, failures[0].Exception);
-            A.CallTo(() => server.StartServer()).MustNotHaveHappened();
+            Assert.AreEqual(0, receiver.StartCalls);
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_StartServerThrows_LoginFailedRedirectServerFailed()
+        public IEnumerator LoginAsync_StartReceivingThrows_LoginFailedRedirectReceiverFailed()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider provider = CreateProviderFake();
             oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
             InvalidOperationException exception = new InvalidOperationException("port in use");
-            A.CallTo(() => server.StartServer()).Throws(exception);
-            oidc.ServerListener = server;
+            oidc.RedirectReceiver = new FakeRedirectReceiver { StartException = exception };
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"port in use"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
-            Assert.AreEqual(LoginFailureReason.RedirectServerFailed, failures[0].Reason);
+            Assert.AreEqual(LoginFailureReason.RedirectReceiverFailed, failures[0].Reason);
             Assert.AreSame(exception, failures[0].Exception);
             A.CallTo(() => provider.OpenLoginPage(A<string[]>.Ignored, A<string>.Ignored)).MustNotHaveHappened();
-
-            // the handler was unsubscribed again: a redirect that arrives now is not processed
-            server.RedirectReceived += Raise.With(A.Fake<RedirectReceivedEventArgs>());
-            oidc.Update();
-            A.CallTo(() => provider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).MustNotHaveHappened();
         }
 
         [UnityTest]
-        public IEnumerator OpenLoginPageAsync_OpenLoginPageThrows_LoginFailedAndServerStopped()
+        public IEnumerator LoginAsync_OpenLoginPageThrows_LoginFailedAndSessionDisposed()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider provider = CreateProviderFake();
             InvalidOperationException exception = new InvalidOperationException("browser failed");
             A.CallTo(() => provider.OpenLoginPage(A<string[]>.Ignored, A<string>.Ignored)).Throws(exception);
             oidc.OidcProvider = provider;
-            IRedirectServerListener server = A.Fake<IRedirectServerListener>();
-            bool serverActive = false;
-            A.CallTo(() => server.ServerActive).ReturnsLazily(() => serverActive);
-            A.CallTo(() => server.StartServer()).Invokes(() => serverActive = true);
-            oidc.ServerListener = server;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"browser failed"));
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.UnexpectedException, failures[0].Reason);
             Assert.AreSame(exception, failures[0].Exception);
-            A.CallTo(() => server.StopServerImmediately()).MustHaveHappenedOnceExactly();
+            Assert.AreEqual(1, receiver.Session.DisposeCalls);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_Completed_SessionDisposed()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
+
+            yield return ReceiveRedirect(oidc, receiver);
+
+            Assert.AreEqual(1, receiver.Session.DisposeCalls);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_WaitForRedirectThrows_LoginFailedUnexpectedException()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            InvalidOperationException exception = new InvalidOperationException("listener broke");
+            oidc.RedirectReceiver = new FakeRedirectReceiver { WaitException = exception };
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+
+            LogAssert.Expect(LogType.Error, new Regex(@"listener broke"));
+
+            yield return Login(oidc);
+
+            Assert.AreEqual(1, failures.Count);
+            Assert.AreEqual(LoginFailureReason.UnexpectedException, failures[0].Reason);
+            Assert.AreSame(exception, failures[0].Exception);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_Success_ResultAndEventCarrySameTokens()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
+            LoginCompletedEventArgs received = null;
+            oidc.LoginCompleted += (s, a) => received = a;
+
+            yield return ReceiveRedirect(oidc, receiver);
+
+            Assert.IsTrue(lastResult.Success);
+            Assert.IsNull(lastResult.Failure);
+            Assert.AreSame(oidc.Tokens, lastResult.Tokens);
+            Assert.AreSame(received.Tokens, lastResult.Tokens);
+            Assert.AreEqual("myAccessToken", lastResult.Tokens.AccessToken);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_Cancelled_LoginFailedEventPayloadIsResultFailure()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver { Redirect = null };
+            oidc.RedirectReceiver = receiver;
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+            CancellationTokenSource cts = new CancellationTokenSource();
+
+            Task<LoginResult> task = oidc.LoginAsync(cts.Token);
+            yield return null;
+            Assert.IsFalse(task.IsCompleted);
+            cts.Cancel();
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            Assert.AreEqual(1, failures.Count);
+            Assert.AreSame(failures[0], task.Result.Failure);
+            Assert.AreEqual(1, receiver.Session.DisposeCalls);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_CallerTokenAlreadyCancelled_ResultCancelledAndNoPageOpened()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            IOidcProvider provider = CreateProviderFake();
+            oidc.OidcProvider = provider;
+            oidc.RedirectReceiver = new FakeRedirectReceiver { Redirect = null };
+            CancellationTokenSource cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            Task<LoginResult> task = oidc.LoginAsync(cts.Token);
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            A.CallTo(() => provider.OpenLoginPage(A<string[]>.Ignored, A<string>.Ignored)).MustNotHaveHappened();
+        }
+
+        [UnityTest]
+        public IEnumerator CancelLogin_Waiting_ResultCancelled()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            oidc.RedirectReceiver = new FakeRedirectReceiver { Redirect = null };
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            oidc.CancelLogin();
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            Assert.AreEqual(1, failures.Count);
+        }
+
+        [UnityTest]
+        public IEnumerator CancelLogin_DuringTokenExchange_ResultCancelledAndNotLoggedIn()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+            int completed = 0;
+            oidc.LoginCompleted += delegate { completed++; };
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(task.IsCompleted, "The token exchange should still be running.");
+            oidc.CancelLogin();
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.IsFalse(task.Result.Success);
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            Assert.AreEqual(1, failures.Count);
+            Assert.AreEqual(0, completed);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_SecondAttemptDuringTokenExchangeOfFirst_FirstDoesNotLogIn()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
+            int completed = 0;
+            oidc.LoginCompleted += delegate { completed++; };
+
+            Task<LoginResult> first = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(first.IsCompleted, "The token exchange should still be running.");
+            // the second attempt waits for its redirect
+            receiver.Redirect = null;
+            Task<LoginResult> second = oidc.LoginAsync();
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(first);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, first.Result.Failure.Reason);
+            Assert.AreEqual(0, completed);
+            Assert.IsFalse(oidc.IsLoggedIn);
+
+            oidc.CancelLogin();
+            yield return AsyncTest.WaitForTask(second);
+        }
+
+        [UnityTest]
+        public IEnumerator Cleanup_DuringTokenExchange_NotLoggedInAfterwards()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            oidc.Cleanup();
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_TimeoutDuringTokenExchange_ResultTimeout()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            TaskCompletionSource<TokenRequestResult> exchange = new TaskCompletionSource<TokenRequestResult>();
+            oidc.OidcProvider = CreateBlockingCodeFlowProvider(exchange);
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+            oidc.LoginTimeout = TimeSpan.FromMilliseconds(50);
+
+            LogAssert.Expect(LogType.Error, new Regex(@"not completed within"));
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            float start = Time.realtimeSinceStartup;
+            while (Time.realtimeSinceStartup - start < 0.2f)
+            {
+                yield return null;
+            }
+            exchange.SetResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "t" }));
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Timeout, task.Result.Failure.Reason);
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        [Test]
+        public void CancelLogin_NothingPending_NoEvent()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+            int completed = 0;
+            oidc.LoginCompleted += delegate { completed++; };
+
+            Assert.DoesNotThrow(() => oidc.CancelLogin());
+
+            Assert.AreEqual(0, failures.Count);
+            Assert.AreEqual(0, completed);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_TimeoutElapsed_ResultTimeout()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver { Redirect = null };
+            oidc.RedirectReceiver = receiver;
+            oidc.LoginTimeout = TimeSpan.FromMilliseconds(50);
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+
+            LogAssert.Expect(LogType.Error, new Regex(@"not completed within"));
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Timeout, task.Result.Failure.Reason);
+            Assert.AreEqual(1, failures.Count);
+            Assert.AreEqual(1, receiver.Session.DisposeCalls);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_TimeoutClearedWhileWaiting_ResultTimeout()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            oidc.RedirectReceiver = new FakeRedirectReceiver { Redirect = null };
+            oidc.LoginTimeout = TimeSpan.FromMilliseconds(200);
+
+            LogAssert.Expect(LogType.Error, new Regex(@"not completed within 0[.,]2 seconds"));
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(task.IsCompleted);
+            // the attempt keeps the timeout it was started with
+            oidc.LoginTimeout = null;
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Timeout, task.Result.Failure.Reason);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_TimeoutNotElapsed_Succeeds()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
+            oidc.LoginTimeout = TimeSpan.FromSeconds(30);
+
+            yield return ReceiveRedirect(oidc, receiver);
+
+            Assert.IsTrue(lastResult.Success);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_SecondAttemptWhileFirstWaits_FirstCancelledSecondSucceeds()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver { Redirect = null };
+            oidc.RedirectReceiver = receiver;
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+
+            Task<LoginResult> first = oidc.LoginAsync();
+            yield return null;
+            Assert.IsFalse(first.IsCompleted);
+
+            receiver.Redirect = A.Fake<RedirectReceivedEventArgs>();
+            Task<LoginResult> second = oidc.LoginAsync();
+            yield return AsyncTest.WaitForTask(first);
+            yield return AsyncTest.WaitForTask(second);
+
+            Assert.IsFalse(first.Result.Success);
+            Assert.AreEqual(LoginFailureReason.Cancelled, first.Result.Failure.Reason);
+            Assert.IsTrue(second.Result.Success);
+            Assert.AreEqual(1, failures.Count);
+            Assert.IsTrue(oidc.IsLoggedIn);
+        }
+
+        [UnityTest]
+        public IEnumerator Cleanup_LoginWaiting_ResultCancelled()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateProviderFake();
+            oidc.RedirectReceiver = new FakeRedirectReceiver { Redirect = null };
+
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return null;
+            oidc.Cleanup();
+            yield return AsyncTest.WaitForTask(task);
+
+            Assert.AreEqual(LoginFailureReason.Cancelled, task.Result.Failure.Reason);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_LoginCompletedHandlerThrows_ResultStillSuccess()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
+            oidc.LoginCompleted += delegate { throw new InvalidOperationException("subscriber failed"); };
+
+            LogAssert.Expect(LogType.Error, new Regex(@"subscriber failed"));
+
+            yield return ReceiveRedirect(oidc, receiver);
+
+            Assert.IsTrue(lastResult.Success);
+            Assert.AreEqual(0, failures.Count);
+            Assert.IsTrue(oidc.IsLoggedIn);
+        }
+
+        [UnityTest]
+        public IEnumerator LoginAsync_CalledFromOtherThread_EventRaisedOnStoredContext()
+        {
+            RecordingSynchronizationContext context = new RecordingSynchronizationContext();
+            SynchronizationContext previousContext = SynchronizationContext.Current;
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver { Redirect = A.Fake<RedirectReceivedEventArgs>() };
+            oidc.RedirectReceiver = receiver;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(context);
+                oidc.Initialize(A.Fake<IServiceManager>());
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+            }
+            // the context is restored on the thread pool: the call comes from a thread without a context
+            Task<LoginResult> task = Task.Run(() => oidc.LoginAsync());
+            float start = Time.realtimeSinceStartup;
+            while (!task.IsCompleted && Time.realtimeSinceStartup - start < 5f)
+            {
+                yield return null;
+            }
+
+            Assert.IsTrue(task.IsCompleted, "The login did not complete.");
+            Assert.IsTrue(task.Result.Success);
+            Assert.GreaterOrEqual(context.PostCount, 1, "LoginAsync did not switch to the stored context.");
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_DeepLinkReceiverAndStartLinkMatches_WarningLoggedAndNothingProcessed()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            IOidcProvider provider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "t" });
+            oidc.OidcProvider = provider;
+            oidc.RedirectURI = "i5:/";
+            IApplication application = A.Fake<IApplication>();
+            A.CallTo(() => application.AbsoluteURL).Returns("i5:/?code=old");
+            oidc.RedirectReceiver = new DeepLinkRedirectReceiver { ApplicationAPI = application };
+
+            LogAssert.Expect(LogType.Warning, new Regex(@"started by a login redirect"));
+
+            oidc.Initialize(A.Fake<IServiceManager>());
+            yield return null;
+
+            A.CallTo(() => provider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored)).MustNotHaveHappened();
+            Assert.IsFalse(oidc.IsLoggedIn);
+        }
+
+        private class RecordingSynchronizationContext : SynchronizationContext
+        {
+            public int PostCount { get; private set; }
+
+            public override void Post(SendOrPostCallback d, object state)
+            {
+                PostCount++;
+                d(state);
+            }
+        }
+
+        /// <summary>
+        /// Receiver fake that is configured by the test. By default, it delivers a fake redirect immediately.
+        /// If <see cref="Redirect"/> is null, the session waits until it is cancelled.
+        /// </summary>
+        private class FakeRedirectReceiver : IRedirectReceiver
+        {
+            public RedirectReceivedEventArgs Redirect { get; set; } = A.Fake<RedirectReceivedEventArgs>();
+            public string RedirectUri { get; set; } = "http://127.0.0.1:1234/";
+            public Exception StartException { get; set; }
+            public Exception WaitException { get; set; }
+            public string ReceivedAppRedirectUri { get; private set; }
+            public int StartCalls { get; private set; }
+            public FakeSession Session { get; private set; }
+
+            public IRedirectSession StartReceiving(string appRedirectUri)
+            {
+                StartCalls++;
+                ReceivedAppRedirectUri = appRedirectUri;
+                if (StartException != null)
+                {
+                    throw StartException;
+                }
+                Session = new FakeSession(this);
+                return Session;
+            }
+        }
+
+        private class FakeSession : IRedirectSession
+        {
+            private readonly FakeRedirectReceiver owner;
+            public int DisposeCalls { get; private set; }
+            public string RedirectUri => owner.RedirectUri;
+
+            public FakeSession(FakeRedirectReceiver owner)
+            {
+                this.owner = owner;
+            }
+
+            public async Task<RedirectReceivedEventArgs> WaitForRedirectAsync(CancellationToken cancellationToken)
+            {
+                if (owner.WaitException != null)
+                {
+                    throw owner.WaitException;
+                }
+                if (owner.Redirect != null)
+                {
+                    return owner.Redirect;
+                }
+                // throws a TaskCanceledException (an OperationCanceledException) when the token is cancelled
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return null;
+            }
+
+            public void Dispose()
+            {
+                DisposeCalls++;
+            }
+        }
+
+        /// <summary>
+        /// Runs a login without a redirect fake setup and stores the result in lastResult
+        /// </summary>
+        private IEnumerator Login(OpenIDConnectService oidc)
+        {
+            Task<LoginResult> task = oidc.LoginAsync();
+            yield return AsyncTest.WaitForTask(task);
+            lastResult = task.Result;
         }
 
         [UnityTest]
@@ -332,17 +734,10 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored))
                 .Returns(Task.FromResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" })));
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
-
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-
-            oidc.Update();
+            yield return ReceiveRedirect(oidc, receiver);
 
             A.CallTo(() => oidcProvider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).MustHaveHappenedOnceExactly();
         }
@@ -357,17 +752,10 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 .Returns(Task.FromResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" })));
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
-
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-
-            oidc.Update();
+            yield return ReceiveRedirect(oidc, receiver);
 
             A.CallTo(() => oidcProvider.RequestTokensAsync("myCode", A<string>.Ignored)).MustHaveHappenedOnceExactly();
             Assert.AreEqual("myAccessToken", oidc.AccessToken);
@@ -381,17 +769,10 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.GetAccessToken(A<Dictionary<string, string>>.Ignored)).Returns("myAccessToken");
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.IMPLICIT);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
-            Task task = oidc.OpenLoginPageAsync();
-
-            yield return AsyncTest.WaitForTask(task);
-
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-
-            oidc.Update();
+            yield return ReceiveRedirect(oidc, receiver);
 
             Assert.AreEqual("myAccessToken", oidc.AccessToken);
         }
@@ -406,22 +787,17 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 .Returns(true)
                 .AssignsOutAndRefParameters("This is a simulated fail");
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
             LogAssert.Expect(LogType.Error, new Regex(@"\w*This is a simulated fail\w*"));
 
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
-
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-
-            oidc.Update();
+            yield return ReceiveRedirect(oidc, receiver);
 
             A.CallTo(() => oidcProvider.ParametersContainError(A<Dictionary<string, string>>.Ignored, out errorMsg))
                 .MustHaveHappenedOnceExactly();
             Assert.IsTrue(string.IsNullOrEmpty(oidc.AccessToken));
+            Assert.AreEqual(LoginFailureReason.ProviderError, lastResult.Failure.Reason);
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored)).MustNotHaveHappened();
         }
 
@@ -434,21 +810,16 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored))
                 .Returns(Task.FromResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" })));
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
+            FakeRedirectReceiver receiver = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = receiver;
 
             int eventCalls = 0;
-
             oidc.LoginCompleted += delegate
             {
                 eventCalls++;
             };
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
 
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-            oidc.Update();
+            yield return ReceiveRedirect(oidc, receiver);
 
             Assert.AreEqual(1, eventCalls);
         }
@@ -467,8 +838,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 expires_in = 3600
             });
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
 
             DateTime before = DateTime.UtcNow;
             yield return ReceiveRedirect(oidc, serverListener);
@@ -490,8 +861,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             LoginCompletedEventArgs receivedArgs = null;
             oidc.LoginCompleted += (sender, args) => receivedArgs = args;
 
@@ -512,8 +883,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored))
                 .Returns(Task.FromResult(failedResult));
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
             int completedCalls = 0;
             oidc.LoginCompleted += delegate { completedCalls++; };
@@ -538,8 +909,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored))
                 .Returns(Task.FromResult<TokenRequestResult>(null));
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"The token request failed"));
@@ -560,8 +931,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             InvalidOperationException exception = new InvalidOperationException("simulated exception");
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored)).Throws(exception);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"simulated exception"));
@@ -584,8 +955,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                 .Returns(true)
                 .AssignsOutAndRefParameters("access_denied");
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
             RedirectReceivedEventArgs redirect = new RedirectReceivedEventArgs(
                 new Dictionary<string, string>() { { "error", "access_denied" }, { "error_description", "The user denied access" } },
@@ -610,8 +981,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
             A.CallTo(() => oidcProvider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).Returns("");
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"did not contain an authorization code"));
@@ -631,8 +1002,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.IMPLICIT);
             A.CallTo(() => oidcProvider.GetAccessToken(A<Dictionary<string, string>>.Ignored)).Returns("");
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"did not contain an access token"));
@@ -648,20 +1019,13 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         public IEnumerator OnRedirect_ProviderNull_LoginFailedConfigurationError()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
-            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
-            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
-
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
-            // the provider is removed while the login page is open
             oidc.OidcProvider = null;
+            oidc.RedirectReceiver = new FakeRedirectReceiver();
+            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             LogAssert.Expect(LogType.Error, new Regex(@"OIDC provider is not set"));
 
-            serverListener.RedirectReceived += Raise.With(A.Fake<RedirectReceivedEventArgs>());
-            oidc.Update();
+            yield return Login(oidc);
 
             Assert.AreEqual(1, failures.Count);
             Assert.AreEqual(LoginFailureReason.ConfigurationError, failures[0].Reason);
@@ -672,8 +1036,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
 
             yield return ReceiveRedirect(oidc, serverListener);
@@ -683,21 +1047,25 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator OnRedirect_SubscribedThroughInterface_LoginCompletedRaised()
+        public IEnumerator LoginAsync_ThroughInterface_LoginCompletedRaisedAndResultReturned()
         {
             OpenIDConnectService service = new OpenIDConnectService();
             service.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            service.ServerListener = serverListener;
-            // both events must be available on the interface
+            service.RedirectReceiver = new FakeRedirectReceiver();
+            // everything must be available on the interface
             IOpenIDConnectService oidc = service;
             int completedCalls = 0;
             int failedCalls = 0;
             oidc.LoginCompleted += delegate { completedCalls++; };
             oidc.LoginFailed += delegate { failedCalls++; };
+            oidc.LoginTimeout = TimeSpan.FromSeconds(30);
+            Assert.IsNotNull(oidc.RedirectReceiver);
 
-            yield return ReceiveRedirect(service, serverListener);
+            Task<LoginResult> task = oidc.LoginAsync(CancellationToken.None);
+            yield return AsyncTest.WaitForTask(task);
+            oidc.CancelLogin();
 
+            Assert.IsTrue(task.Result.Success);
             Assert.AreEqual(1, completedCalls);
             Assert.AreEqual(0, failedCalls);
         }
@@ -712,8 +1080,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
                     Task.FromResult(TokenRequestResult.Failed(TokenRequestErrorKind.NetworkError, "offline")),
                     Task.FromResult(TokenRequestResult.Succeeded(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" })));
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             List<LoginFailedEventArgs> failures = CollectFailures(oidc);
             int completedCalls = 0;
             oidc.LoginCompleted += delegate { completedCalls++; };
@@ -724,9 +1092,6 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             Assert.AreEqual(1, failures.Count);
             Assert.IsFalse(oidc.IsLoggedIn);
 
-            // update without a new redirect must not process the old redirect again
-            oidc.Update();
-            Assert.AreEqual(1, failures.Count);
             A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored)).MustHaveHappenedOnceExactly();
 
             yield return ReceiveRedirect(oidc, serverListener);
@@ -742,8 +1107,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             OpenIDConnectService oidc = new OpenIDConnectService();
             IOidcProvider oidcProvider = CreateCodeFlowProvider(null);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
             oidc.LoginWithAccessToken("existingToken");
             OidcTokens tokensBefore = oidc.Tokens;
 
@@ -756,65 +1121,12 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [UnityTest]
-        public IEnumerator OnRedirect_LoginCompletedSubscriberThrows_LoginFailedNotRaised()
-        {
-            OpenIDConnectService oidc = new OpenIDConnectService();
-            oidc.OidcProvider = CreateCodeFlowProvider(new AbstractAuthorizationFlowAnswer() { access_token = "myAccessToken" });
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
-            List<LoginFailedEventArgs> failures = CollectFailures(oidc);
-            oidc.LoginCompleted += delegate { throw new InvalidOperationException("subscriber failed"); };
-
-            // the exception of the subscriber is rethrown by the async void method via the synchronization context
-            // capture it there so that it does not leak into other tests
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
-            serverListener.RedirectReceived += Raise.With(A.Fake<RedirectReceivedEventArgs>());
-
-            // the context must only be set around the call because the async void method captures the current context
-            RecordingSynchronizationContext context = new RecordingSynchronizationContext();
-            SynchronizationContext previousContext = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(context);
-            try
-            {
-                oidc.Update();
-            }
-            finally
-            {
-                SynchronizationContext.SetSynchronizationContext(previousContext);
-            }
-
-            Assert.AreEqual(0, failures.Count);
-            Assert.IsTrue(oidc.IsLoggedIn);
-            Assert.AreEqual(1, context.PostedExceptions.Count);
-            StringAssert.Contains("subscriber failed", context.PostedExceptions[0].Message);
-        }
-
-        private class RecordingSynchronizationContext : SynchronizationContext
-        {
-            public List<Exception> PostedExceptions { get; } = new List<Exception>();
-
-            public override void Post(SendOrPostCallback d, object state)
-            {
-                // the posted callback rethrows the exception of the async void method
-                try
-                {
-                    d(state);
-                }
-                catch (Exception e)
-                {
-                    PostedExceptions.Add(e);
-                }
-            }
-        }
-
-        [UnityTest]
         public IEnumerator OnRedirect_ProviderWithDefaultImplementation_LogsIn()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
             oidc.OidcProvider = new TokenOnlyOidcProvider() { AccessTokenToReturn = "myAccessToken" };
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
 
             yield return ReceiveRedirect(oidc, serverListener);
 
@@ -833,8 +1145,8 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.GetAccessToken(A<Dictionary<string, string>>.Ignored)).Returns("myAccessToken");
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.IMPLICIT);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
 
             yield return ReceiveRedirect(oidc, serverListener);
 
@@ -874,19 +1186,23 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             return oidcProvider;
         }
 
-        private IEnumerator ReceiveRedirect(OpenIDConnectService oidc, IRedirectServerListener serverListener,
+        /// <summary>
+        /// Creates a code flow provider whose token request only completes when the test completes the given source
+        /// </summary>
+        private IOidcProvider CreateBlockingCodeFlowProvider(TaskCompletionSource<TokenRequestResult> exchange)
+        {
+            IOidcProvider oidcProvider = CreateProviderFake();
+            A.CallTo(() => oidcProvider.GetAuthorizationCode(A<Dictionary<string, string>>.Ignored)).Returns("myCode");
+            A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.AUTHORIZATION_CODE);
+            A.CallTo(() => oidcProvider.RequestTokensAsync(A<string>.Ignored, A<string>.Ignored)).Returns(exchange.Task);
+            return oidcProvider;
+        }
+
+        private IEnumerator ReceiveRedirect(OpenIDConnectService oidc, FakeRedirectReceiver receiver,
             RedirectReceivedEventArgs redirectReceivedEventArgs = null)
         {
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
-
-            if (redirectReceivedEventArgs == null)
-            {
-                redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            }
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-
-            oidc.Update();
+            receiver.Redirect = redirectReceivedEventArgs ?? A.Fake<RedirectReceivedEventArgs>();
+            yield return Login(oidc);
         }
 
         [Test]
@@ -939,6 +1255,22 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
         }
 
         [Test]
+        public void LoginWithAccessToken_HandlerThrows_ExceptionLoggedAndOtherHandlersCalled()
+        {
+            OpenIDConnectService oidc = new OpenIDConnectService();
+            oidc.LoginCompleted += delegate { throw new InvalidOperationException("subscriber failed"); };
+            LoginCompletedEventArgs receivedArgs = null;
+            oidc.LoginCompleted += (sender, args) => receivedArgs = args;
+
+            LogAssert.Expect(LogType.Error, new Regex(@"subscriber failed"));
+
+            Assert.DoesNotThrow(() => oidc.LoginWithAccessToken("abcd"));
+
+            Assert.IsTrue(oidc.IsLoggedIn);
+            Assert.IsNotNull(receivedArgs);
+        }
+
+        [Test]
         public void Logout_EventSubscribed_EventRaised()
         {
             OpenIDConnectService oidc = new OpenIDConnectService();
@@ -967,16 +1299,10 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.GetAccessToken(A<Dictionary<string, string>>.Ignored)).Returns("myAccessToken");
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.IMPLICIT);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
 
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
-
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
-
-            oidc.Update();
+            yield return ReceiveRedirect(oidc, serverListener);
 
             Assert.IsTrue(oidc.IsLoggedIn);
         }
@@ -989,14 +1315,11 @@ namespace i5.Toolkit.Core.Tests.OpenIDConnectClient
             A.CallTo(() => oidcProvider.GetAccessToken(A<Dictionary<string, string>>.Ignored)).Returns("myAccessToken");
             A.CallTo(() => oidcProvider.AuthorizationFlow).Returns(AuthorizationFlow.IMPLICIT);
             oidc.OidcProvider = oidcProvider;
-            IRedirectServerListener serverListener = A.Fake<IRedirectServerListener>();
-            oidc.ServerListener = serverListener;
+            FakeRedirectReceiver serverListener = new FakeRedirectReceiver();
+            oidc.RedirectReceiver = serverListener;
 
-            Task task = oidc.OpenLoginPageAsync();
-            yield return AsyncTest.WaitForTask(task);
-
-            RedirectReceivedEventArgs redirectReceivedEventArgs = A.Fake<RedirectReceivedEventArgs>();
-            serverListener.RedirectReceived += Raise.With(redirectReceivedEventArgs);
+            yield return ReceiveRedirect(oidc, serverListener);
+            Assert.IsTrue(oidc.IsLoggedIn);
 
             oidc.Logout();
 

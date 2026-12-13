@@ -1,54 +1,71 @@
 ﻿using i5.Toolkit.Core.ServiceCore;
 using i5.Toolkit.Core.Utilities;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace i5.Toolkit.Core.OpenIDConnectClient
 {
     public class OpenIDConnectTester : MonoBehaviour
     {
-        private bool isSubscribedToOidc = false;
+        private OpenIDConnectService oidc;
 
-        // Update is called once per frame
-        private async Task Update()
+        // the bootstrapper registers the service in its own Start method; the order of the Start methods is undefined
+        // therefore, subscribe as soon as the service exists
+        private void SubscribeIfPossible()
         {
-            if (Input.GetKeyDown(KeyCode.F5))
+            // the events are state-change notifications: they are raised for every login, even if nobody awaits it
+            if (oidc == null && ServiceManager.ServiceExists<OpenIDConnectService>())
             {
-                // only subscribe to the events if it was not yet done before, e.g. in a login attempt that is still running
-                if (!isSubscribedToOidc)
-                {
-                    ServiceManager.GetService<OpenIDConnectService>().LoginCompleted += OpenIDConnectTester_LoginCompleted;
-                    ServiceManager.GetService<OpenIDConnectService>().LoginFailed += OpenIDConnectTester_LoginFailed;
-                    isSubscribedToOidc = true;
-                }
-                await ServiceManager.GetService<OpenIDConnectService>().OpenLoginPageAsync();
+                oidc = ServiceManager.GetService<OpenIDConnectService>();
+                oidc.LoginCompleted += OnLoginCompleted;
             }
         }
 
-        private void OpenIDConnectTester_LoginFailed(object sender, LoginFailedEventArgs e)
+        private void OnDestroy()
         {
-            // the error was already logged by the service; here, the app could e.g. hide a "logging in..." indicator
-            i5Debug.Log("Login failed (" + e.Reason + "): " + e.Message, this);
-            ServiceManager.GetService<OpenIDConnectService>().LoginCompleted -= OpenIDConnectTester_LoginCompleted;
-            ServiceManager.GetService<OpenIDConnectService>().LoginFailed -= OpenIDConnectTester_LoginFailed;
-            isSubscribedToOidc = false;
+            if (oidc != null)
+            {
+                oidc.LoginCompleted -= OnLoginCompleted;
+                oidc = null;
+            }
         }
 
-        private async void OpenIDConnectTester_LoginCompleted(object sender, LoginCompletedEventArgs e)
+        // Update is called once per frame
+        private async void Update()
+        {
+            SubscribeIfPossible();
+            if (Input.GetKeyDown(KeyCode.F5))
+            {
+                OpenIDConnectService service = ServiceManager.GetService<OpenIDConnectService>();
+                // one call runs the whole login; it never throws and always returns a result
+                LoginResult result = await service.LoginAsync();
+                if (result.Success)
+                {
+                    // do not log the token values themselves, they are credentials
+                    i5Debug.Log("Access token received (length " + result.Tokens.AccessToken.Length + "), expires at (UTC): "
+                        + (result.Tokens.ExpiresAt?.ToString("u") ?? "unknown"), this);
+                    i5Debug.Log("ID token received: " + (result.Tokens.IdToken != null)
+                        + ", refresh token received: " + (result.Tokens.RefreshToken != null), this);
+
+                    IUserInfo userInfo = await service.GetUserDataAsync();
+                    i5Debug.Log("Currently logged in user: " + userInfo.FullName
+                        + " (username: " + userInfo.Username + ") with the mail address " + userInfo.Email, this);
+                }
+                else
+                {
+                    // the error was already logged by the service
+                    i5Debug.Log("Login failed (" + result.Failure.Reason + "): " + result.Failure.Message, this);
+                }
+            }
+            else if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                // ends a pending login with LoginFailureReason.Cancelled
+                ServiceManager.GetService<OpenIDConnectService>().CancelLogin();
+            }
+        }
+
+        private void OnLoginCompleted(object sender, LoginCompletedEventArgs e)
         {
             i5Debug.Log("Login completed", this);
-            // do not log the token values themselves, they are credentials
-            i5Debug.Log("Access token received (length " + e.Tokens.AccessToken.Length + "), expires at (UTC): "
-                + (e.Tokens.ExpiresAt?.ToString("u") ?? "unknown"), this);
-            i5Debug.Log("ID token received: " + (e.Tokens.IdToken != null)
-                + ", refresh token received: " + (e.Tokens.RefreshToken != null), this);
-            ServiceManager.GetService<OpenIDConnectService>().LoginCompleted -= OpenIDConnectTester_LoginCompleted;
-            ServiceManager.GetService<OpenIDConnectService>().LoginFailed -= OpenIDConnectTester_LoginFailed;
-            isSubscribedToOidc = false;
-
-            IUserInfo userInfo = await ServiceManager.GetService<OpenIDConnectService>().GetUserDataAsync();
-            i5Debug.Log("Currently logged in user: " + userInfo.FullName
-                + " (username: " + userInfo.Username + ") with the mail address " + userInfo.Email, this);
         }
     }
 }

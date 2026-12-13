@@ -6,7 +6,7 @@
     public enum LoginFailureReason
     {
         /// <summary>
-        /// The OIDC provider or the redirect server listener is not set
+        /// The OIDC provider or the redirect receiver is not set
         /// </summary>
         ConfigurationError,
         /// <summary>
@@ -14,9 +14,9 @@
         /// </summary>
         EndpointsUnavailable,
         /// <summary>
-        /// The server that listens for the redirect could not be started, e.g. because the port is in use
+        /// Receiving the redirect could not be started, e.g. because the port is in use or no RedirectURI is set for deep links
         /// </summary>
-        RedirectServerFailed,
+        RedirectReceiverFailed,
         /// <summary>
         /// The redirect contained an error, e.g. access_denied if the user cancelled the login
         /// </summary>
@@ -32,6 +32,14 @@
         /// <summary>
         /// An unexpected exception occurred while opening the login page or processing the redirect
         /// </summary>
-        UnexpectedException
+        UnexpectedException,
+        /// <summary>
+        /// The login was cancelled by the caller's token, by CancelLogin or because a new login attempt replaced it
+        /// </summary>
+        Cancelled,
+        /// <summary>
+        /// The login did not finish within the configured LoginTimeout
+        /// </summary>
+        Timeout
     }
 }

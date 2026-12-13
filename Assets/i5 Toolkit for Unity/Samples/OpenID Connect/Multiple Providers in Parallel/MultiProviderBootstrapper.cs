@@ -39,6 +39,8 @@ namespace i5.Toolkit.Core.Examples.OpenIDConnectClient
 
 
             // Step 2: set up the redirect URIs of both services
+            // both use the same URI on native platforms; this is fine because a service only processes a redirect
+            // while its own login attempt is pending
 #if !UNITY_EDITOR
         learningLayersService.RedirectURI = "i5:/";
         githubService.RedirectURI = "i5:/";

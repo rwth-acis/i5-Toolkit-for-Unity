@@ -126,10 +126,11 @@ This way, the server always fetches the necessary data which are provided in the
 After that, the user is redirected to the specified URI which can e.g. point to your Web page that tells the user to return to the application.
 So, for editor and standalone builds, setting the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.RedirectURI> property is optional and can be used to improve the user's experience.
 
-Optional: If you require a workflow where the OpenID Connect redirect has to go to a fixed URL, you can manually set the <xref:i5.Toolkit.Core.OpenIDConnectClient.RedirectServerListener.ListeningUri> to the loopback address and the fixed port:
+Optional: If you require a workflow where the OpenID Connect redirect has to go to a fixed URL, you can assign a <xref:i5.Toolkit.Core.OpenIDConnectClient.LoopbackRedirectReceiver> with the loopback address and the fixed port:
 
-```
-ServiceManager.GetService<OpenIDConnectService>().ServerListener.ListeningUri = "http://127.0.0.1:8080";
+```csharp
+ServiceManager.GetService<OpenIDConnectService>().RedirectReceiver =
+    new LoopbackRedirectReceiver { ListeningUri = "http://127.0.0.1:8080/" };
 ```
 
 #### Native Apps (UWP, Android, iOS)
@@ -139,7 +140,9 @@ ServiceManager.GetService<OpenIDConnectService>().ServerListener.ListeningUri = 
 
 In native app builds, the redirect URI is essential.
 Set it to a custom URI scheme, e.g. `i5:/`.
-You can use either an empty path, so `i5:/` or the path "login" as in `i5:/login`.
+The path is up to you: it can be empty (`i5:/`) or any path, e.g. `i5:/login` or `myapp:/auth/callback`.
+The redirect URI must exactly match the scheme and path that you registered in the player settings and at the provider:
+the service only accepts deep links that match the configured <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.RedirectURI> (scheme and path, ignoring case and slashes) and ignores all other links.
 
 More information how to register a deep link can be found on the documentation page of the [Deep Linking Service](Deep-Linking.md#registering-deep-links).
 You do not need to set up the service as this is already handled internally by the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService>.
@@ -154,36 +157,58 @@ The script has a public field where you can reference the client credentials.
 Once the button is clicked, first create an instance of the <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> that should be used and assign the client credentials.
 After that, assign the instance to the <xref:i5.Toolkit.Core.OpenIDConnectClient.IOidcProvider> property of the service.
 
-Before starting the login process, subscribe to the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event to get notified once the login procedure is completed.
-Also subscribe to the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginFailed> event so that your app can react if the login does not succeed.
-Every login attempt ends in exactly one of these two events.
-To start the login process, call the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.OpenLoginPageAsync> method of the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService>.
-This will show the login page of the provider to the user in the system's default browser.
-Once the user is logged in, all the necessary redirects and requests to get the access token are made automatically.
-After the login process has finished successfully, the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> event is raised.
+To start the login process, call <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginAsync> and await the result.
+This shows the login page of the provider to the user in the system's default browser, waits for the redirect and requests the tokens.
+
+```csharp
+LoginResult result = await ServiceManager.GetService<OpenIDConnectService>().LoginAsync();
+if (result.Success)
+{
+    // result.Tokens contains the access token, ID token, ...
+}
+else
+{
+    Debug.Log("Login failed (" + result.Failure.Reason + "): " + result.Failure.Message);
+}
+```
+
+`LoginAsync` never throws: every call ends in exactly one <xref:i5.Toolkit.Core.OpenIDConnectClient.LoginResult>.
+The code after the `await` continues on the main thread.
+
+The <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginCompleted> and <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginFailed> events are state-change notifications for other parts of your app (e.g., a UI that shows the login state).
+They are also raised for logins that nobody awaits, e.g., `LoginWithAccessToken`.
+For a login started with `LoginAsync`, the event is raised on the main thread before the task completes and carries the same data as the result.
+An exception in an event handler is logged and does not change the result.
+
+To abort a login, call <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.CancelLogin>, pass a `CancellationToken` to `LoginAsync` or set <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginTimeout>.
+The result is then a failure with the reason `Cancelled` or `Timeout`.
+By default, there is no timeout.
+Starting a new login while another one is pending cancels the pending one.
 
 #### Handling Failed Logins
 
-The <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginFailed> event is raised if a login attempt fails, e.g., because the user cancelled the login or the provider rejected the request.
+The result of `LoginAsync` (and the <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.LoginFailed> event) describes a failed login attempt, e.g., because the user cancelled the login or the provider rejected the request.
 The service is ready for a new login attempt afterwards.
 The <xref:i5.Toolkit.Core.OpenIDConnectClient.LoginFailedEventArgs> contain a <xref:i5.Toolkit.Core.OpenIDConnectClient.LoginFailureReason> and a message; the error is also written to the log.
-If you do not subscribe to the event, a failed login is only visible in the log.
+A failed login is also visible in the log.
 
 | Reason | Meaning | Additional data |
 |--------|---------|-----------------|
-| `ConfigurationError` | The OIDC provider or the redirect server listener is not set | |
+| `ConfigurationError` | The OIDC provider or the redirect receiver is not set | |
 | `EndpointsUnavailable` | The endpoints of the provider could not be fetched, e.g., because the server name is wrong or the device is offline | `Exception` if one was thrown |
-| `RedirectServerFailed` | The server that waits for the redirect could not be started, e.g., because the port is in use | `Exception` |
+| `RedirectReceiverFailed` | Receiving the redirect could not be started, e.g., because the port is in use or no redirect URI is set on a deep link platform | `Exception` |
 | `ProviderError` | The provider returned an error in the redirect, e.g., `access_denied` if the user cancelled the login | `ProviderError`, `ProviderErrorDescription` |
 | `MissingAuthorizationCode` | The redirect did not contain an authorization code (or an access token for the implicit flow) | |
 | `TokenRequestFailed` | The request for the tokens failed | `TokenRequest` (see below) |
 | `UnexpectedException` | Any other exception while opening the login page or processing the redirect | `Exception` |
+| `Cancelled` | The login was cancelled by the token, `CancelLogin` or a new login attempt | |
+| `Timeout` | `LoginTimeout` elapsed before the login was completed | |
 
 ```csharp
-ServiceManager.GetService<OpenIDConnectService>().LoginFailed += OnLoginFailed;
-
-private void OnLoginFailed(object sender, LoginFailedEventArgs e)
+LoginResult result = await ServiceManager.GetService<OpenIDConnectService>().LoginAsync();
+if (!result.Success)
 {
+    LoginFailedEventArgs e = result.Failure;
     switch (e.Reason)
     {
         case LoginFailureReason.ProviderError when e.ProviderError == "access_denied":
@@ -201,9 +226,15 @@ private void OnLoginFailed(object sender, LoginFailedEventArgs e)
 ```
 
 A failed login attempt does not log out a user who is already logged in.
-Subscribe to the events when your app starts, not only when the user clicks a login button:
-on mobile devices, the app might be closed while the user logs in at the provider and is then started again by the redirect.
-The login events are raised on the main thread for failures that occur while the redirect is processed.
+Redirects are only processed while a login attempt is pending.
+If the operating system closes your app while the user logs in at the provider (on mobile devices), the app is started again by the redirect, but the redirect is ignored and a warning is logged; the user has to log in again.
+
+#### Custom Redirect Receivers
+
+The service receives the redirect through an <xref:i5.Toolkit.Core.OpenIDConnectClient.IRedirectReceiver>.
+By default, the <xref:i5.Toolkit.Core.OpenIDConnectClient.LoopbackRedirectReceiver> (Editor and standalone) or the <xref:i5.Toolkit.Core.OpenIDConnectClient.DeepLinkRedirectReceiver> (Android, iOS, visionOS, UWP) is used.
+To support another way of receiving the redirect, e.g., an in-app browser, implement the interface and assign it to <xref:i5.Toolkit.Core.OpenIDConnectClient.OpenIDConnectService.RedirectReceiver>.
+`StartReceiving` is called once per login attempt and returns an <xref:i5.Toolkit.Core.OpenIDConnectClient.IRedirectSession> that provides the redirect URI for the provider and a task that completes with the received redirect.
 
 #### Accessing the Tokens
 
